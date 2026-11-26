@@ -1,0 +1,25 @@
+# Build output, previews and DOSBox-X captures (these hold pictures from the games)
+build/
+
+# Game data never goes in the repository
+*.GRA
+*.gra
+*.OVL
+*.ovl
+*.FNT
+*.fnt
+*.M
+*.MID
+*.mid
+*.EXE
+*.exe
+games/
+
+# This machine's settings
+local_games.txt
+.venv/
+__pycache__/
+*.pyc
+
+# Fetched by tools\get_sdl2.bat
+third_party/SDL2/
