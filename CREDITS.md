@@ -32,6 +32,10 @@ version (`src/host/sh_version.h`); keep the two in step.
   baked into the desktop player as `src/host/sdl/skyline.h`), behind the games list. All belong to their owners and are not covered by Shimai
   Engine's licence.
 
+## Third-party materials
+
+The materials in `third_party/jast/` (`JAST.FNT`, and `logo/`: `KITUNEM2.GRA`, `LOGO.O`, `MARU1.GRA`, `MARU2.GRA`, `MARU3.GRA`, and `TONES.DTA`), `src/palm/app/art/SAKU.ICO` (and the icons made from it: `src/host/macos/Shimai.icns`, and the Palm app's, made by `tools/palm/palm_icon.py`), and `src/host/sdl/skyline.h` (from Runaway City's `OP_012.GRA`) are used in Shimai Engine with JAST’s permission and are excluded from the project’s software license. JAST grants limited, revocable permission to use these materials for the agreed purpose. For permission to reuse or redistribute these materials separately or in a fork, please contact JAST.
+
 ## Outside parts
 
 - **PMDIBM** 4.6a, the music driver by M. Kajihara (KAJA) that the DOS releases play their FM

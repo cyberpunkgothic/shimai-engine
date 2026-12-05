@@ -1415,10 +1415,11 @@ static void info_open(void)
     d_row(R_TEXT, "", "Story, and Runaway City, brought to");
     d_row(R_TEXT, "", "English-speaking players by JAST USA.");
     d_row(R_GREY, "", "The games, their names, and art are their");
-    d_row(R_GREY, "", "owners'; you need your own copies. So are");
-    d_row(R_GREY, "", "JAST.FNT and the icon (Reiko, from Season");
-    d_row(R_GREY, "", "of the Sakura); they're not covered under");
-    d_row(R_GREY, "", "Shimai's licence.");
+    d_row(R_GREY, "", "owners'; you need your own copies.");
+    d_row(R_GREY, "", "JAST.FNT, the JAST logo, the skyline, and");
+    d_row(R_GREY, "", "the icon (Reiko) are used with JAST's");
+    d_row(R_GREY, "", "permission and aren't covered by Shimai's");
+    d_row(R_GREY, "", "licence; to reuse them, contact JAST.");
     d_row(R_TEXT, "", "");
     d_row(R_TEXT, "Music", "PMDIBM 4.6a by M. Kajihara (KAJA)");
     d_row(R_TEXT, "", "NAX 4.06S23 and 6.26 by Packen Software");

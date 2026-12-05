@@ -79,7 +79,7 @@ third_party/pmdibm/   KAJA's PMDIBM 4.6a source as released, and PMDIBM.COM buil
 third_party/nax/      Packen Software's NAX 4.06S23 and NAX III DSP 6.26, as the PC-98
                       releases ship them (their terms: third_party/nax/NOTICE.md)
 third_party/jast/     JAST.FNT, and logo/: the PC-98 3SIS's JAST logo and jingle; JAST's,
-                      not under Shimai Engine's licence (CREDITS.md)
+                      used with JAST's permission (see "Third-party materials")
 doc/         format notes
 build.bat    desktop build with MSVC (VS 2022 Build Tools) -> build\shimai.exe and the tools
 Makefile     desktop build for Linux and macOS (GNU make) -> build/linux/ or build/macos/
@@ -297,6 +297,10 @@ build\shmusic.exe --pc98 NAX.COM OPTIONS GAMEDIR SONG.O SECONDS OUT.WAV [LOG]
                                             SH_OPNA_ROM=FILE: its rhythm ROM)
 build\shmusic.exe --cd FILE.mp3 RATE SECONDS OUT.WAV [ONCE]   a recording as CD mode plays it
 ```
+
+## Third-party materials
+
+The materials in `third_party/jast/` (`JAST.FNT`, and `logo/`: `KITUNEM2.GRA`, `LOGO.O`, `MARU1.GRA`, `MARU2.GRA`, `MARU3.GRA`, and `TONES.DTA`), `src/palm/app/art/SAKU.ICO` (and the icons made from it: `src/host/macos/Shimai.icns`, and the Palm app's, made by `tools/palm/palm_icon.py`), and `src/host/sdl/skyline.h` (from Runaway City's `OP_012.GRA`) are used in Shimai Engine with JAST’s permission and are excluded from the project’s software license. JAST grants limited, revocable permission to use these materials for the agreed purpose. For permission to reuse or redistribute these materials separately or in a fork, please contact JAST.
 
 ## How this was made
 

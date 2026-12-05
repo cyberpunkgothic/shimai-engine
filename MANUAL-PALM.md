@@ -166,9 +166,13 @@ for FM, played on Aaron Giles's ymfm, and Underbit's libmad for the CD music; `C
 gives their licences. With thanks to SuperSakura, for its notes on the files, to
 Yanagisawa, for the Pi picture format, and to JAST USA, for the games.
 
-The games, their names, and their art belong to their owners, and so do the games' font and
-Shimai Engine's icon (Reiko, Season of the Sakura's own); they aren't covered by Shimai
-Engine's licence.
+The games, their names, and their art belong to their owners.
+
+**Third-party materials:** the materials in Shimai Engine's icon (Reiko, from Season of the
+Sakura's `SAKU.ICO`) are used in Shimai Engine with JAST’s permission and are excluded from the
+project’s software license. JAST grants limited, revocable permission to use these materials
+for the agreed purpose. For permission to reuse or redistribute these materials separately or
+in a fork, please contact JAST.
 
 Shimai Engine was made as a collaboration between its author and an AI (Claude, by
 Anthropic); its README describes how.
