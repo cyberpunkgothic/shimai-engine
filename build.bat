@@ -51,6 +51,9 @@ copy /y MANUAL.txt build\ >nul
 if not exist build\Logo mkdir build\Logo
 copy /y third_party\jast\logo\*.* build\Logo\ >nul
 if not exist build\Games mkdir build\Games
+if not exist build\ROMs\SC-55mk2 mkdir build\ROMs\SC-55mk2
+if not exist build\ROMs\YM2608 mkdir build\ROMs\YM2608
+copy /y src\host\ROMs-README.txt build\ROMs\README.txt >nul
 if not exist build\NAX mkdir build\NAX
 copy /y third_party\nax\NAX406.COM build\NAX\ >nul
 copy /y third_party\nax\NAX626.COM build\NAX\ >nul

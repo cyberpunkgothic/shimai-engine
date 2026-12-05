@@ -11,3 +11,5 @@ Makefile text eol=lf
 # KAJA's files are kept exactly as released (Shift JIS, CRLF), and PMDIBM.COM is a program
 third_party/pmdibm/** -text
 third_party/pmdibm/NOTICE.md text eol=lf
+# Shipped beside the player as ROMs/README.txt, for Windows users too
+src/host/ROMs-README.txt text eol=crlf

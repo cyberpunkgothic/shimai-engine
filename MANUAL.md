@@ -47,7 +47,7 @@ Keep these together in one folder, wherever you like:
 | `NAX\` | Packen Software's music drivers, for PC-98 music |
 | `Games\` | your games, one folder each (made for you) |
 | `Saves\` | your saves and settings, one folder per game (made for you) |
-| `ROMs\` | your own ROMs, if you have them (you make this one; see [Music](#music)) |
+| `ROMs\` | for your own ROMs, if you have them: `SC-55mk2\` and `YM2608\`, empty to start with, and a `README.txt` saying what goes in each (see [Music](#music)) |
 
 ### First start
 

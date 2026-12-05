@@ -77,7 +77,8 @@ $(OUT)/shimai: $(player_o) $(core_o) $(host_o) $(music_o)
 
 # the files the player keeps beside it
 files: $(OUT)/shimai
-	mkdir -p $(OUT)/Logo $(OUT)/NAX $(OUT)/Games
+	mkdir -p $(OUT)/Logo $(OUT)/NAX $(OUT)/Games $(OUT)/ROMs/SC-55mk2 $(OUT)/ROMs/YM2608
+	cp src/host/ROMs-README.txt $(OUT)/ROMs/README.txt
 	cp third_party/pmdibm/PMDIBM.COM third_party/jast/JAST.FNT $(OUT)/
 	cp third_party/jast/logo/* $(OUT)/Logo/
 	cp third_party/nax/NAX406.COM third_party/nax/NAX626.COM $(OUT)/NAX/
