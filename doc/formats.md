@@ -48,7 +48,7 @@ stare, a quick double blink).
 
 ## Scripts: .OVL
 
-Header, bytecode and commands as in SuperSakura's `jast-ovl.md`, with these corrections found
+Header, bytecode, and commands as in SuperSakura's `jast-ovl.md`, with these corrections found
 by disassembling every script and running them all (`shcon auto`):
 
 - `12 04/05 v s`: hide/show subject: the **verb comes first**, then the subject (both 1-based).
@@ -71,7 +71,7 @@ Commands used (all three games): text, 00, 01, 0A, 04, 0B (01-09, 0A, 0B, 0C, 14
 No immediate multiple-choice commands (0B 46-4B). `19` (in the notes as "clear the text") is
 in no script, and both programs' text loops skip it (doc/text.md).
 
-Random play (`shcon auto`, 60 seeds each): Sakura reaches good endings 1, 3, 4, 6, 8 and bad
+Random play (`shcon auto`, 60 seeds each): Sakura reaches good endings 1, 3, 4, 6, and 8, and bad
 endings; Runaway City its bad ending (MT_9906); 3SIS its game over (GOVER). No errors.
 
 ## What the programs hold
@@ -85,7 +85,7 @@ endings; Runaway City its bad ending (MT_9906); 3SIS its game over (GOVER). No e
 - where files are looked for: T_ADV1 and J_ADV1 have the folder names `gra\` and `ovl\` (and
   `.\`, `B:`); MEI.EXE has none and opens every picture and script beside itself. So Runaway
   City's files cannot be moved into GRA\ and OVL\ for the original: tried in DOSBox-X
-  (2026-11-26), MEI.EXE quits to DOS within a second, while the flat folder plays. Shimai Engine
+  (26 November 2026), MEI.EXE quits to DOS within a second, while the flat folder plays. Shimai Engine
   looks in GRA\ / OVL\ first and then beside the program, so it runs either layout (random
   play and 600 rendered frames identical for both).
 - saves go to the folder `TMP` names, else `TEMP`, else `C:\` (T_ADV1 0x9D08; quirks.md D4): `%s\SAKDATA%1d.%03d`,
@@ -104,8 +104,10 @@ window is at (80, 16) of the game screen in Sakura, (80, 15) in 3SIS and Runaway
 ## Music
 
 - .M: PMD, mode byte 02 (the OPL version driven by PMDIBM.COM).
-- .MID: General MIDI versions (3SIS, Runaway City; Sakura's added by the user, named by tune
-  title, not by the game's SK_nn numbers: a mapping is needed).
+- .MID: Roland GS versions (3SIS, Runaway City), never played by the DOS programs. Sakura has
+  none; MIDI files converted from its PC-98 songs must be named SK_01.MID... (the song-number
+  to title list is in music.md).
+- More, with the PC-98 originals' NAX and Recomposer files: `music.md`.
 
 ## The key-wait icon: PUSH.GRA
 
@@ -125,7 +127,7 @@ timer ticks (T_ADV1 0xC83F; a cycle of 3SIS's icon takes 0.88 s in DOSBox-X, 18 
 The pictures differ per game. Sakura's is a lid alone that presses down and comes back
 (nothing below it: the lower lines are colour 0). 3SIS's is a lid over a white cushion with a
 face that blinks, and frame 6 drops the lid onto it with a splash. Runaway City's is a figure
-with falling drops. Checked in DOSBox-X (2026-11-26): Sakura draws exactly its strip, and 3SIS
+with falling drops. Checked in DOSBox-X (26 November 2026): Sakura draws exactly its strip, and 3SIS
 draws the cushion and the splash.
 Sakura's icon is incomplete in the original too (confirmed in DOSBox 0.74 by the user): its strip
 lacks the cushion and splash that 3SIS has, probably lost in JAST's conversion. Shimai Engine

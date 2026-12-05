@@ -1,0 +1,5 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later
+ * Copyright (c) 2026 cyberpunkgothic.  Part of Shimai Engine; see LICENSE. */
+/* shimai.exe's icon: Season of the Sakura's own Windows icon (Reiko), which belongs to its owners
+ * (CREDITS.md).  The first icon in the program: Explorer's, and SDL's for the window. */
+1 ICON "src/palm/app/art/SAKU.ICO"

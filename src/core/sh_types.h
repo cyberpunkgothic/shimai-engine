@@ -1,3 +1,5 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later
+ * Copyright (c) 2026 cyberpunkgothic.  Part of Shimai Engine; see LICENSE. */
 /* Shimai Engine: basic types shared by the core and every platform layer.
  *
  * The core is plain C99 and has to build for three very different targets:
@@ -20,5 +22,6 @@ typedef signed long    sh_s32;
 #define SH_OK        0
 #define SH_ERR_DATA  (-1)   /* the file isn't what we expected */
 #define SH_ERR_SPACE (-2)   /* a buffer is too small */
+#define SH_ERR_SHORT (-3)   /* the data ran out first: what was there is used (a damaged file) */
 
 #endif

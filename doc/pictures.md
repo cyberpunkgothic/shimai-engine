@@ -1,6 +1,6 @@
 # Season of the Sakura: how pictures reach the screen (v3, command 13)
 
-Read from T_ADV1.EXE with capstone (2026-11-26). Addresses are code-file offsets (file - 0x1A00);
+Read from T_ADV1.EXE with capstone (26 November 2026). Addresses are code-file offsets (file - 0x1A00);
 data addresses are DGROUP offsets. This replaces the guesswork in SuperSakura's notes (its
 "gob adoption" stash model): the original is two picture buffers and a copy.
 
@@ -19,7 +19,7 @@ The screen's own palette is at 0xAC9A (screen object 0xAC96).
 ## Command 13 (parser at 0xBF59, opcode case 0xCE54)
 
 `13 0F` copies B into A, planes and palette (0xC19D). `13 10` copies A into B (0xC09A).
-Otherwise subcommand bytes up to 00; letters, digits and `_` collect a file name.
+Otherwise subcommand bytes up to 00; letters, digits, and `_` collect a file name.
 
 | byte | effect |
 |---|---|
@@ -51,7 +51,7 @@ buffer at (0, 0), opaque, its palette going only into the copy. Then by style:
 | 1 | 33 | screen palette effect (1184:007A -1), load into the screen object, effect again (+1), mark a pending transition (0x11B4 = 1) |
 | 2 | 34 | mark a pending transition only |
 | 3 | 35 | nothing |
-| 4-11 | 36-3D | transition routine at 145F:0001, 02D5, 0578, 07A1, 0928, 0AA9, 0CF0, 0E99, given the copy, the window and the flags |
+| 4-11 | 36-3D | transition routine at 145F:0001, 02D5, 0578, 07A1, 0928, 0AA9, 0CF0, 0E99, given the copy, the window, and the flags |
 
 Original bug, fixed in Shimai Engine (quirks.md Q3): style 0's opaque copy uses x where it means y for the line (scripts
 always show at 0, 0, so it never shows).
@@ -72,11 +72,11 @@ always show at 0, 0, so it never shows).
 Each gets (buffer copy, column, line, width in columns, height in lines, flags). Flags: bit 0
 = set the screen palette from the copy first, bit 1 = black out instead (fill with colour 0,
 the 14-03 form), bit 2 = colour 8 see-through (masked copy 11EF:0002 instead of 11DD:0006).
-Pauses are Borland `delay(ms)` (0:7704).
+Pauses are the library's `delay(ms)` (0:7704; see "Timing" below for what they really take).
 
 Grid styles work in cells 1 column (8 px) wide and h/w lines tall (296/60 = 4), so the
-window is 60 x 74 cells. "No pause" means as fast as the copies go (each copy waits for the
-display-enable bit, so in practice a few ms per cell on a 486).
+window is 60 x 74 cells. "No pause" means as fast as the copies go, which the display's beam
+sets (see "Timing").
 
 - **Style 4 (0x36), 145F:0001**: one cell at a time, no pause. First the left column from the
   bottom row up to row 1; then a spiral from the top-left cell: right, down, left, up (table
@@ -105,6 +105,48 @@ display-enable bit, so in practice a few ms per cell on a 486).
   pass, every line advances r(4)+1 columns (clipped to w) and the new part is copied; then wait
   for the next timer tick. Until every line is full. (400 r(4) draws are made and thrown
   away first.) Black-out: the same filling black from the left.
+
+## Timing
+
+Measured (28 November 2026) in DOSBox-X at its 486DX2-66 preset (`cputype=486`, `cycles=fixed
+23880`; the Sakura readme's least CPU, "a 486dx 66"), from its own AVI recording (exact frame
+times, 59.94 a second), with scenes started from hand-made saves:
+
+- **Copies follow the beam.** Both copy routines (T_ADV1 0x11DD:6, rectangles, and 0x1224:E,
+  a line through a bit mask; the same in J_ADV1 and MEI) read port 3DAh before each line and
+  wait until bit 0 is set: the display isn't showing (a line's blanking, or the frame's). Then
+  the line's four planes are written. So a copy takes about one display line (31.78 us; 640x480
+  at 59.94 Hz, 525 lines) a line, whatever the CPU: `SP_001`'s dissolve (2368 lines) takes 82
+  ms at 486DX2-66 and 88 ms at half that speed. In the frame's blanking, lines go back to back,
+  so a tall copy is faster than a line a line (style 7's 296-line columns: about 25 us a line).
+- **Fills to black don't wait** (0xFE3:0x5D, one line a call): CPU only, a couple of
+  microseconds a line; a black-out is over within a frame.
+- **The model** (`sh_compose.c`): a beam runs through the 525-line frame; each copied line
+  waits for the next point the display isn't showing, then takes 9 us of work, each copy call 23
+  us more; a fill takes 3 us a call and 1 us a line (and 25 ns a byte). Fitted to the films:
+
+  | Transition (scene) | DOSBox-X | Shimai Engine | Before (fixed cost per byte) |
+  |---|---|---|---|
+  | style 4, `T_03` (CS301) | 0.60 s | 0.53 s | 0.15 s |
+  | style 6 (CS601) | 0.17-0.18 s | 0.17 s | 0.28 s |
+  | style 7, `AE_015` (CS405) | 0.49 s | 0.50 s | 0.05 s |
+  | style 8, `T_02` (CS201) | 0.17 s | 0.17 s | 0.18 s |
+  | style 9 at a place, `SP_001` (opening) | 82 ms | 83 ms | 213 ms |
+  | style 14, Runaway City's slide (320x200) | 4-5 frames | 4 frames | 0.11 s and more |
+
+  What's left (up to about 15%) changes with the song playing: the FM music driver's timer
+  interrupt takes CPU time from the copies (each OPL write waits on the chip).
+- **`delay(n)` (0:7704 -> 0x79B2)** reads the timer chip's counter (mode 3: `NOT` of the
+  count, which falls by 2 a clock) and waits n x 2386 of it (1193 if it finds the timer in mode
+  2), counting each wrap of the counter as 65536. PMDIBM sets the timer to the song's tempo
+  (mode 3, `36h`: 61.9 Hz at rest, 73.8 Hz for song 4...), so the counter wraps every half of
+  that period, and the delay ends at the first wrap if it comes before n ms (quirks.md Q25,
+  as Q16). With CDM (the CD release) the timer is the BIOS's and the delay is right. Shimai
+  Engine waits the full n ms; with `orig_bugs`, the host gives the FM driver's count and the
+  delay ends at the wrap: CS102's style 10 (song 4) then takes 31 frames, 28 in DOSBox-X, 46
+  with the full 5 ms.
+- Style 11 waits for the game's tick after each pass; the host tells the compositor how long
+  that was (`sh_comp_waited`), so the beam moves on with it.
 
 ## Palette
 
@@ -177,4 +219,4 @@ line **15** (Sakura: 16).
   and print from its top again (see text.md).
 
 The text box is drawn straight onto the screen, over whatever the pictures left there; see
-`doc/text.md` for how it is saved, cleared and put back.
+`doc/text.md` for how it is saved, cleared, and put back.

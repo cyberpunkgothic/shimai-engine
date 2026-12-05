@@ -1,3 +1,5 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later
+ * Copyright (c) 2026 cyberpunkgothic.  Part of Shimai Engine; see LICENSE. */
 /* Shimai Engine: JAST .GRA (Pi) pictures and their animation records.  See sh_gra.h.
  *
  * The Pi compression, as used here (16 colours):
@@ -225,7 +227,7 @@ int sh_gra_decode(const sh_u8 *file, sh_u32 len, const sh_gra_info *info,
     first = 1;
     while (pos < total) {
         pl = place(&b);
-        if (b.over) return SH_ERR_DATA;
+        if (b.over) break;
         if (pl == prev) {                             /* new colours */
             do {
                 work[pos] = colour(&b, table, work[pos - 1]);
@@ -239,12 +241,19 @@ int sh_gra_decode(const sh_u8 *file, sh_u32 len, const sh_gra_info *info,
             else o = ofs[pl];
             n = run_len(&b) * 2;
             if (first) { n -= 2; first = 0; }         /* (the first pair already counted) */
-            if (b.over) return SH_ERR_DATA;
+            if (b.over) break;
             if (n > total - pos) n = total - pos;
             for (i = 0; i < n; i++, pos++) work[pos] = work[(sh_s32)pos + o];
             prev = pl;
         }
-        if (b.over) return SH_ERR_DATA;
+        if (b.over) break;
+    }
+    /* A damaged file (one copy of 3SIS 1.0's SE_063): the data end before the picture
+     * does.  The DOS program reads on past them into memory and draws the whole picture
+     * all the same (files.md); here what was decoded stays and the rest is colour 0. */
+    if (b.over) {
+        for (; pos < total; pos++) work[pos] = 0;
+        return SH_ERR_SHORT;
     }
     return SH_OK;
 }

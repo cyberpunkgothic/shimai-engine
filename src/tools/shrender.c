@@ -1,15 +1,20 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later
+ * Copyright (c) 2026 cyberpunkgothic.  Part of Shimai Engine; see LICENSE. */
 /* shrender: play a game without a window and write what the screen shows, frame by frame,
- * to compare with the original (pictures, transitions, animations, the text box and key icon).
+ * to compare with the original (pictures, transitions, animations, the text box, and the key icon).
  *   shrender GAMEDIR FIRST VER OUTDIR SEED SECONDS [KEYSECS] [FPS] [HZ]
  * A key is pressed KEYSECS (default 3) after the game starts waiting for one; choices are
  * random.  Frames are 8-bit BMPs OUTDIR/f00000.bmp... at FPS (default 30).  HZ is the game
- * timer (default: Sakura 105.1, 3SIS 102.0, Runaway City 108.4). */
+ * timer (default 102.4, as all three programs).  SH_ORIGINAL_BUGS=1 keeps the originals' bugs;
+ * with it, SH_PIT=COUNT is the FM driver's timer count that cuts delay() short (quirks.md Q25). */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include "../core/sh_vm.h"
+#include "../core/sh_fix.h"
 #include "../core/sh_compose.h"
 #include "../host/sh_files.h"
+#include "../host/sh_pick.h"
 
 static sh_files game;
 
@@ -80,7 +85,11 @@ static int run_transition(clock_t2 *k)
 {
     while (sh_comp_busy(&comp)) {
         sh_s32 v = sh_comp_step(&comp);
-        if (v == SH_WAIT_TICK) { if (!advance(k, (k->ticks + 1) / k->hz + 1e-9)) return 0; }
+        if (v == SH_WAIT_TICK) {
+            double t0 = k->t;
+            if (!advance(k, (k->ticks + 1) / k->hz + 1e-9)) return 0;
+            sh_comp_waited(&comp, (sh_u32)((k->t - t0) * 1e6));
+        }
         else if (v > 0 && !advance(k, k->t + v / 1e6)) return 0;
     }
     return 1;
@@ -89,7 +98,7 @@ static int run_transition(clock_t2 *k)
 int main(int argc, char **argv)
 {
     static sh_vm vm;
-    static sh_u8 scr[SH_SCR_W * SH_SCR_H], bufa[SH_WIN_W * SH_WIN_H], bufb[SH_WIN_W * SH_WIN_H];
+    static sh_u8 scr[SH_SCR_W * SH_SCR_HX], bufa[SH_WIN_W * SH_WIN_H], bufb[SH_WIN_W * SH_WIN_H];
     sh_gfx_host host;
     sh_u8 *script = NULL, *font = NULL;
     sh_u32 rnd;
@@ -105,7 +114,7 @@ int main(int argc, char **argv)
     memset(&k, 0, sizeof k);
     k.out = argv[4];
     rnd = (sh_u32)strtoul(argv[5], NULL, 0);
-    srand((unsigned)rnd);
+    sh_pick_seed(rnd);
     k.end = atof(argv[6]);
     if (argc > 7) keysecs = atof(argv[7]);
     k.fps = argc > 8 ? atof(argv[8]) : 30;
@@ -113,6 +122,7 @@ int main(int argc, char **argv)
     sh_files_gfx_host(&game, &host);
     sh_comp_init(&comp, ver, &host, scr, bufa, bufb, &rnd);
     comp.orig_bugs = getenv("SH_ORIGINAL_BUGS") != NULL;   /* as the DOS programs, for comparisons */
+    if (getenv("SH_PIT")) comp.pit_count = (sh_u16)atoi(getenv("SH_PIT"));   /* the FM driver's timer count, for Q25 */
     if (ver == 2) sh_comp_set_frame(&comp, game.frame);
     sh_comp_draw_frame(&comp);
     {
@@ -133,6 +143,8 @@ int main(int argc, char **argv)
             if (!f) { printf("missing script %s\n", vm.want); return 1; }
             free(script);
             script = sh_files_load(f, &len);
+            vm.fix_text = !comp.orig_bugs;                      /* typing slips put right (quirks.md Q27) */
+            if (script && vm.fix_text) sh_script_fix(vm.want, script, len);
             printf("%7.2f script %s\n", k.t, vm.want);
             if (sh_vm_enter(&vm, script, len, ver) != SH_OK) { printf("%s: %s\n", vm.want, vm.err); return 1; }
             break;
@@ -156,7 +168,7 @@ int main(int argc, char **argv)
             }
             if (!n) { printf("no choices\n"); goto done; }
             if (!advance(&k, k.t + keysecs)) goto done;
-            i = rand() % n;
+            i = sh_pick(n);
             sh_vm_choose(&vm, opts[i][0], opts[i][1]);
             break;
         }
@@ -192,7 +204,7 @@ int main(int argc, char **argv)
                 }
             }
             break;
-        case SH_EV_SONG: break;
+        case SH_EV_SONG: printf("%7.2f song %d\n", k.t, vm.arg); break;
         case SH_EV_ENDING: case SH_EV_DONE: case SH_EV_ERROR:
             printf("%7.2f end (%d) %s\n", k.t, ev, ev == SH_EV_ERROR ? vm.err : "");
             advance(&k, k.end);

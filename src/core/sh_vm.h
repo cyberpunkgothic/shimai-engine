@@ -1,3 +1,5 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later
+ * Copyright (c) 2026 cyberpunkgothic.  Part of Shimai Engine; see LICENSE. */
 /* Shimai Engine: the script machine.
  *
  * sh_vm_run() executes bytecode until something needs the host, and returns what:
@@ -14,8 +16,8 @@
  *   SH_EV_ENDING   vm->arg = good ending number, 0 = bad ending, 255 = v2 ending / menu
  *   SH_EV_DONE     the last script returned: back to the title
  *   SH_EV_ERROR    vm->err says why
- * The machine itself never draws, plays or loads anything: it keeps the text box, the
- * variables, the menus and the script stack, so the same core drives every platform. */
+ * The machine itself never draws, plays, or loads anything: it keeps the text box, the
+ * variables, the menus, and the script stack, so the same core drives every platform. */
 #ifndef SH_VM_H
 #define SH_VM_H
 
@@ -125,6 +127,7 @@ typedef struct {
     sh_u8  tstate;             /* printing: 1 the box is full (wait), 2 then clear it */
     char   chunk[SH_CHUNK];    /* text being printed (names put in) */
     sh_u16 chunk_len, chunk_pos;
+    sh_u8  fix_text;           /* the host's: put right typing slips in the text (sh_fix.h) */
     sh_u8  t_op, t_col, t_row, t_len;   /* SH_EV_TEXT */
     const char *t_str;
 

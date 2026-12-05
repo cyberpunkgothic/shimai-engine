@@ -1,14 +1,26 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later
+ * Copyright (c) 2026 cyberpunkgothic.  Part of Shimai Engine; see LICENSE. */
 /* Shimai Engine: the picture compositor.  See sh_compose.h and doc/pictures.md. */
 #include "sh_compose.h"
 #include "sh_vm.h"
 
-/* What a copy costs on the original (a 486 with ISA VGA): a fixed part per call, which
- * includes the wait for the display-enable bit, and a part per byte column per line
- * (four planes).  To be tuned against DOSBox captures; only the "no pause" parts of the
- * transitions depend on it. */
-#define COST_CALL 30L
-#define COST_UNIT 1L
-#define MS        1000L
+/* The transitions' timing, as the originals run in DOSBox-X at its 486DX2-66 preset (the
+ * readme's least CPU; doc/pictures.md "Timing").  Every copy to the screen (T_ADV1
+ * 0x11DD:6 and 0x1224:E, the same in J_ADV1 and MEI) waits before each line until the
+ * display isn't showing (bit 0 of port 3DAh: a line's blanking, or the frame's), so a copy
+ * follows the beam of the 640x480 display (59.94 Hz, 525 lines of 800 dots, 480 shown, 640
+ * dots of each): about a line a line, faster in the frame's blanking.  Each line then takes
+ * COPY_LINE_NS of work, each call COPY_CALL_NS (fitted to DOSBox-X's timings of styles 4, 6,
+ * 7, 8, 9, 11, and 14).  A fill to black (0xFE3:0x5D) doesn't wait: a little CPU a line. */
+#define LINE_NS      31778ul
+#define FRAME_NS     (525ul * LINE_NS)
+#define SHOWN_LINES  480ul
+#define SHOWN_NS     (LINE_NS * 640ul / 800ul)
+#define COPY_CALL_NS 23000ul
+#define COPY_LINE_NS 9000ul
+#define FILL_CALL_NS 3000ul
+#define FILL_LINE_NS 1000ul
+#define FILL_BYTE_NS 25ul
 
 /* ---- small helpers ---- */
 
@@ -26,6 +38,79 @@ static void copy_bytes(void *dst, const void *src, sh_u32 n)
     while (n--) *d++ = *s++;
 }
 
+/* ---- time ---- */
+
+/* The timer chip's half period (mode 3: its counter wraps twice a period), in ns */
+static sh_u32 pit_half_ns(const sh_comp *c)
+{
+    return (sh_u32)c->pit_count * 41905ul / 100ul;
+}
+
+/* Time passes: the beam moves on, and so does the timer chip's counter.  (Written to
+ * divide only when ns is a frame or more: 32-bit division is a library call on a 68000.) */
+static void pass_pit(sh_comp *c, sh_u32 ns)
+{
+    c->due_ns += ns;
+    if (c->pit_count) {
+        sh_u32 h = pit_half_ns(c);
+        if (h) {
+            c->pit_ns += ns < h ? ns : ns % h;
+            if (c->pit_ns >= h) c->pit_ns -= h;
+        }
+    }
+}
+
+static void pass(sh_comp *c, sh_u32 ns)
+{
+    c->beam_ns += ns < FRAME_NS ? ns : ns % FRAME_NS;
+    if (c->beam_ns >= FRAME_NS) c->beam_ns -= FRAME_NS;
+    pass_pit(c, ns);
+}
+
+/* The time passed since last asked, in whole microseconds (the rest is kept). */
+static sh_s32 spent(sh_comp *c)
+{
+    sh_s32 us = (sh_s32)(c->due_ns / 1000ul);
+    c->due_ns %= 1000ul;
+    return us;
+}
+
+/* A copy of h lines: each waits until the display isn't showing, then takes its work. */
+static sh_s32 copy_time(sh_comp *c, int h)
+{
+    pass(c, COPY_CALL_NS);
+    if (h > 0) {                   /* the beam followed line by line: one division a copy */
+        sh_u32 line = c->beam_ns / LINE_NS, at = c->beam_ns % LINE_NS, total = 0;
+        while (h-- > 0) {
+            if (line < SHOWN_LINES && at < SHOWN_NS) { total += SHOWN_NS - at; at = SHOWN_NS; }
+            at += COPY_LINE_NS;
+            total += COPY_LINE_NS;
+            while (at >= LINE_NS) { at -= LINE_NS; if (++line >= 525ul) line = 0; }
+        }
+        c->beam_ns = line * LINE_NS + at;
+        pass_pit(c, total);
+    }
+    return spent(c);
+}
+
+static sh_s32 fill_time(sh_comp *c, int lines, int bytes)
+{
+    pass(c, FILL_CALL_NS + (sh_u32)(lines > 0 ? lines : 0) * (FILL_LINE_NS + (sh_u32)(bytes > 0 ? bytes : 0) * FILL_BYTE_NS));
+    return spent(c);
+}
+
+/* The programs' delay(n) (T_ADV1 0x7704 -> 0x79B2): n ms, timed by reading the timer chip's
+ * counter.  It takes each wrap of the counter for the BIOS's 65536 counts, so with the
+ * music driver's faster timer it ends at the counter's next wrap if that comes first
+ * (quirks.md Q25): kept with orig_bugs when the host gives the driver's count. */
+static sh_s32 delay_ms(sh_comp *c, int n)
+{
+    sh_u32 ns = (sh_u32)n * 1000000ul, h = pit_half_ns(c);
+    if (c->orig_bugs && h && h - c->pit_ns < ns) ns = h - c->pit_ns;
+    pass(c, ns);
+    return spent(c);
+}
+
 static int dir_x(int d) { return d == 0 ? 1 : d == 2 ? -1 : 0; }   /* right, down, left, up */
 static int dir_y(int d) { return d == 1 ? 1 : d == 3 ? -1 : 0; }
 
@@ -35,43 +120,58 @@ static int is_name_char(sh_u8 ch)
            ch == '_';
 }
 
-/* Buffer b to the screen: wc byte columns by h lines, from (scol, sy) in the buffer to
+/* Buffer b (stride pixels a line, bh lines) to the screen: wc byte columns by h lines, from (scol, sy) in the buffer to
  * (dcol, dy) on the screen; only the pixels of each 8 whose bit is in bitmask (bit 7 = the
  * leftmost); colour 8 left out when see. */
+static sh_s32 put_buf(sh_comp *c, const sh_u8 *src, int stride, int bh, int dcol, int dy, int scol,
+                      int sy, int wc, int h, sh_u8 bitmask, int see)
+{
+    int r, k0 = 0, k1 = wc, n, i;
+    /* the byte columns where both ends are inside: scol + k in [0, stride / 8 rounded up),
+       dcol + k in [0, 80) */
+    if (-scol > k0) k0 = -scol;
+    if (-dcol > k0) k0 = -dcol;
+    if ((stride + 7) / 8 - scol < k1) k1 = (stride + 7) / 8 - scol;
+    if (SH_SCR_W / 8 - dcol < k1) k1 = SH_SCR_W / 8 - dcol;
+    n = (k1 - k0) * 8;
+    if (n > 0)
+        for (r = 0; r < h; r++) {
+            int ys = sy + r, yd = dy + r;
+            const sh_u8 *s;
+            sh_u8 *d;
+            if (ys < 0 || ys >= bh || yd < 0 || yd >= SH_SCR_HX) continue;
+            s = src + (sh_u32)ys * (sh_u32)stride + (scol + k0) * 8;
+            d = c->scr + (sh_u32)yd * SH_SCR_W + (dcol + k0) * 8;
+            if (bitmask == 0xFF && !see) { copy_bytes(d, s, (sh_u32)n); continue; }
+            for (i = 0; i < n; i++) {
+                sh_u8 p;
+                if (!(bitmask & (0x80 >> (i & 7)))) continue;
+                p = s[i];
+                if (see && p == 8) continue;
+                d[i] = p;
+            }
+        }
+    return copy_time(c, h);
+}
+
+/* The same from a 480x296 buffer (the scenes' pictures). */
 static sh_s32 put(sh_comp *c, int b, int dcol, int dy, int scol, int sy, int wc, int h,
                   sh_u8 bitmask, int see)
 {
-    const sh_u8 *src = c->buf[b];
-    int r, k, bit;
-    for (r = 0; r < h; r++) {
-        int ys = sy + r, yd = dy + r;
-        if (ys < 0 || ys >= SH_WIN_H || yd < 0 || yd >= SH_SCR_H) continue;
-        for (k = 0; k < wc; k++) {
-            int xs = (scol + k) * 8, xd = (dcol + k) * 8;
-            if (xs < 0 || xs >= SH_WIN_W || xd < 0 || xd >= SH_SCR_W) continue;
-            for (bit = 0; bit < 8; bit++) {
-                sh_u8 p;
-                if (!(bitmask & (0x80 >> bit))) continue;
-                p = src[(sh_u32)ys * SH_WIN_W + xs + bit];
-                if (see && p == 8) continue;
-                c->scr[(sh_u32)yd * SH_SCR_W + xd + bit] = p;
-            }
-        }
-    }
-    return COST_CALL + (sh_s32)wc * h * COST_UNIT;
+    return put_buf(c, c->buf[b], SH_WIN_W, SH_WIN_H, dcol, dy, scol, sy, wc, h, bitmask, see);
 }
 
 /* Black (colour 0) from (x0, y0) to (x1, y1) inclusive, pixels, through bitmask. */
 static sh_s32 fill(sh_comp *c, int x0, int y0, int x1, int y1, sh_u8 bitmask)
 {
-    int x, y;
-    for (y = y0; y <= y1; y++) {
-        if (y < 0 || y >= SH_SCR_H) continue;
-        for (x = x0; x <= x1; x++)
-            if (x >= 0 && x < SH_SCR_W && (bitmask & (0x80 >> (x & 7))))
-                c->scr[(sh_u32)y * SH_SCR_W + x] = 0;
+    int x, y, a = x0 < 0 ? 0 : x0, b = x1 >= SH_SCR_W ? SH_SCR_W - 1 : x1;
+    for (y = y0 < 0 ? 0 : y0; y <= y1 && y < SH_SCR_H; y++) {
+        sh_u8 *o = c->scr + (sh_u32)y * SH_SCR_W;
+        if (bitmask == 0xFF) { for (x = a; x <= b; x++) o[x] = 0; continue; }
+        for (x = a; x <= b; x++)
+            if (bitmask & (0x80 >> (x & 7))) o[x] = 0;
     }
-    return COST_CALL + (sh_s32)((x1 - x0 + 8) / 8) * (y1 - y0 + 1) * COST_UNIT;
+    return fill_time(c, y1 - y0 + 1, (x1 - x0 + 8) / 8);
 }
 
 /* Decode NAME over buffer b (or the screen when b < 0) at (x, y); colour 8 left out when
@@ -86,14 +186,17 @@ static int load_into(sh_comp *c, int b, const char *name, int x, int y, int see,
     int r, k;
     if (!name || !name[0] || c->host.load_pic(c->host.ctx, name, &img) != SH_OK) return SH_ERR_DATA;
     x &= ~7;                                       /* the decoder starts at byte x / 8 */
-    for (r = 0; r < img.h; r++) {
-        int ty = y + r;
-        if (ty < 0 || ty >= dh) continue;
-        for (k = 0; k < img.w; k++) {
-            int tx = x + k;
-            sh_u8 p = img.pix[(sh_u32)r * img.w + k];
-            if (tx < 0 || tx >= dw || (see && p == 8)) continue;
-            dst[(sh_u32)ty * dw + tx] = p;
+    {
+        int k0 = x < 0 ? -x : 0, k1 = dw - x < img.w ? dw - x : img.w;
+        for (r = 0; r < img.h && k0 < k1; r++) {
+            int ty = y + r;
+            const sh_u8 *s;
+            sh_u8 *d;
+            if (ty < 0 || ty >= dh) continue;
+            s = img.pix + (sh_u32)r * img.w + k0;
+            d = dst + (sh_u32)ty * (sh_u32)dw + (x + k0);
+            if (!see) { copy_bytes(d, s, (sh_u32)(k1 - k0)); continue; }
+            for (k = 0; k < k1 - k0; k++) if (s[k] != 8) d[k] = s[k];
         }
     }
     if (pal_out) copy_bytes(pal_out, img.pal, sizeof img.pal);
@@ -198,7 +301,7 @@ static sh_s32 style5(sh_comp *c, sh_trans *t)
                 v = copy_cell(c, t, t->cx, t->cy);
                 t->cx = (sh_s16)(t->cx + dir_x(t->d));
                 t->cy = (sh_s16)(t->cy + dir_y(t->d) * CH);
-                YIELD(v + 1 * MS);
+                YIELD(v + delay_ms(c, 1));
             }
             t->seg[t->d] = (sh_s16)(t->seg[t->d] - 4);
             t->d = (sh_s16)((t->d + 1) & 3);
@@ -255,7 +358,7 @@ static sh_s32 style7(sh_comp *c, sh_trans *t)
         for (t->i = 0; t->i < W / 2; t->i++) {
             v = fill(c, (COL0 + t->i) * 8, c->win_y, (COL0 + t->i + 1) * 8 - 1, c->win_y + H - 1, 0xFF);
             v += fill(c, (COL0 + W - 1 - t->i) * 8, c->win_y, (COL0 + W - t->i) * 8 - 1, c->win_y + H - 1, 0xFF);
-            YIELD(v + 1 * MS);
+            YIELD(v + delay_ms(c, 1));
         }
         STOP_IF_V3
     }
@@ -263,7 +366,7 @@ static sh_s32 style7(sh_comp *c, sh_trans *t)
     for (t->k = W / 2; t->k >= 0; t->k--) {
         v = put(c, t->buf, COL0 + t->k, c->win_y, t->k, 0, 1, H, 0xFF, SEE);
         v += put(c, t->buf, COL0 + W - t->k - 1, c->win_y, W - t->k - 1, 0, 1, H, 0xFF, SEE);
-        YIELD(v + 1 * MS);
+        YIELD(v + delay_ms(c, 1));
     }
     END
 }
@@ -276,7 +379,7 @@ static sh_s32 style8(sh_comp *c, sh_trans *t)
     if (BLACK) {
         for (t->i = 0; t->i < H / 2; t->i++) {
             v = black_line(c, t->i, 0xFF) + black_line(c, H - 1 - t->i, 0xFF);
-            YIELD(v + 1 * MS);
+            YIELD(v + delay_ms(c, 1));
         }
         STOP_IF_V3
     }
@@ -284,16 +387,16 @@ static sh_s32 style8(sh_comp *c, sh_trans *t)
     for (t->k = H / 2; t->k >= 0; t->k--) {
         v = put(c, t->buf, COL0, c->win_y + t->k, 0, t->k, W, 1, 0xFF, SEE);
         v += put(c, t->buf, COL0, c->win_y + H - t->k - 1, 0, H - t->k - 1, W, 1, 0xFF, SEE);
-        YIELD(v + 1 * MS);
+        YIELD(v + delay_ms(c, 1));
     }
     END
 }
 
-/* the 8 masks of style 9: each gets one new random bit */
-static void more_bits(sh_comp *c, sh_trans *t)
+/* the n line masks of a dissolve (style 9: 8): each gets one new random bit */
+static void more_bits(sh_comp *c, sh_trans *t, int n)
 {
     int j;
-    for (j = 0; j < 8; j++) {
+    for (j = 0; j < n; j++) {
         while (t->mask[j] != 0xFF) {
             sh_u8 b = (sh_u8)(1 << rr(c, 8));
             if (!(t->mask[j] & b)) { t->mask[j] |= b; break; }
@@ -310,7 +413,7 @@ static sh_s32 style9(sh_comp *c, sh_trans *t)
     if (BLACK) {
         for (j = 0; j < 8; j++) t->mask[j] = 0;
         for (t->k = 0; t->k < 8; t->k++) {
-            more_bits(c, t);
+            more_bits(c, t, 8);
             for (t->i = 0; t->i < H; t->i++) {
                 v = black_line(c, t->i, t->mask[t->i % 8]);
                 YIELD(v);
@@ -321,9 +424,124 @@ static sh_s32 style9(sh_comp *c, sh_trans *t)
     SHOW_PAL;
     for (j = 0; j < 8; j++) t->mask[j] = 0;
     for (t->k = 0; t->k < 8; t->k++) {
-        more_bits(c, t);
+        more_bits(c, t, 8);
         for (t->i = 0; t->i < H; t->i++) {
             v = put(c, t->buf, COL0, c->win_y + t->i, 0, t->i, W, 1, t->mask[t->i % 8], SEE);
+            YIELD(v);
+        }
+    }
+    END
+}
+
+/* A line of buffer A to the screen at column 10, line dy, through bit mask m.  J_ADV1
+ * 0xFD8:0xA writes it in VGA write mode 0 without reading the screen first, so the pixels m
+ * leaves out get the VGA latches, not what was there (quirks.md Q12): kept with orig_bugs;
+ * otherwise they are left as they were. */
+static sh_s32 put_latched(sh_comp *c, int dy, int sy, sh_u8 m)
+{
+    const sh_u8 *src = c->buf[0] + (sh_u32)sy * SH_WIN_W;
+    sh_u8 *o;
+    int x, bit;
+    if (dy < 0 || dy >= SH_SCR_H) return copy_time(c, 1);
+    o = c->scr + (sh_u32)dy * SH_SCR_W + COL0 * 8;
+    for (x = 0; x < SH_WIN_W; x += 8)
+        for (bit = 0; bit < 8; bit++) {
+            if (m & (0x80 >> bit)) o[x + bit] = src[x + bit];
+            else if (c->orig_bugs) o[x + bit] = c->latch[bit];
+        }
+    return copy_time(c, 1);
+}
+
+/* style 12, J_ADV1 0x1218:0x92E (The Three Sisters' Story's prologue): buffer A at column 10,
+ * line t->by, in 8 passes through four line masks (line mod 4) that each gain a random bit a
+ * pass, no pause; the left-out pixels get the latches (put_latched).  The program has the
+ * black-out form too (flags 2); nothing uses it. */
+static sh_s32 style12(sh_comp *c, sh_trans *t)
+{
+    sh_s32 v;
+    int j;
+    BEGIN
+    SHOW_PAL;
+    for (j = 0; j < 4; j++) t->mask[j] = 0;
+    for (t->k = 0; t->k < 8; t->k++) {
+        more_bits(c, t, 4);
+        for (t->i = 0; t->i < H; t->i++) {
+            v = put_latched(c, t->by + t->i, t->i, t->mask[t->i % 4]);
+            YIELD(v);
+        }
+    }
+    END
+}
+
+/* style 9 for a picture of any size at any place (T_ADV1 0x145F:0xAA9 as the program's own
+ * screens call it: the opening's SP_001, the title's SAKU_T, the good endings' AE_19x): buffer
+ * t->buf (or the caller's t->src) holds it packed, t->rstride pixels a line, t->rh lines;
+ * shown at column t->rcol, line t->ry. */
+static sh_s32 style9_at(sh_comp *c, sh_trans *t)
+{
+    sh_s32 v;
+    int j;
+    BEGIN
+    SHOW_PAL;
+    for (j = 0; j < 8; j++) t->mask[j] = 0;
+    for (t->k = 0; t->k < 8; t->k++) {
+        more_bits(c, t, 8);
+        for (t->i = 0; t->i < t->rh; t->i++) {
+            v = put_buf(c, t->src ? t->src : c->buf[t->buf], t->rstride, t->rh, t->rcol, t->ry + t->i, 0, t->i,
+                        t->rstride / 8, 1, t->mask[t->i % 8], 0);
+            YIELD(v);
+        }
+    }
+    END
+}
+
+/* style 14, MEI 0x126F:0x932 (Runaway City's opening slideshow): a picture of any size, kept
+ * by the caller (t->src, t->rstride pixels a line, t->rh lines), at column t->rcol, line
+ * t->ry.  flags 2: first blacked out in 8 passes through eight line masks (line mod 8), each
+ * gaining a random bit a pass; the line fill (0xE80:0x99) reads each byte before writing it,
+ * so the last byte of each line is what the latches hold after.  flags 1: the palette.  Then
+ * the picture in 8 passes the same way, each line copied (0x1035:0xA) in write mode 0
+ * without reading: the pixels a mask leaves out get the latches (quirks.md Q12, kept with
+ * orig_bugs; otherwise left as they were). */
+static sh_s32 put_src_latched(sh_comp *c, sh_trans *t, int dy, int sy, sh_u8 m)
+{
+    const sh_u8 *src = t->src + (sh_u32)sy * t->rstride;
+    sh_u8 *o;
+    int x, bit, x0 = t->rcol * 8;
+    if (dy < 0 || dy >= SH_SCR_H) return copy_time(c, 1);
+    o = c->scr + (sh_u32)dy * SH_SCR_W;
+    for (x = 0; x < t->rstride && x0 + x < SH_SCR_W; x += 8)
+        for (bit = 0; bit < 8; bit++) {
+            if (m & (0x80 >> bit)) o[x0 + x + bit] = src[x + bit];
+            else if (c->orig_bugs) o[x0 + x + bit] = c->latch[bit];
+        }
+    return copy_time(c, 1);
+}
+
+static sh_s32 style14(sh_comp *c, sh_trans *t)
+{
+    sh_s32 v;
+    int j;
+    BEGIN
+    if (BLACK) {
+        for (j = 0; j < 8; j++) t->mask[j] = 0;
+        for (t->k = 0; t->k < 8; t->k++) {
+            more_bits(c, t, 8);
+            for (t->i = 0; t->i < t->rh; t->i++) {
+                int y = t->ry + t->i, xr = t->rcol * 8 + t->rstride - 8, b;
+                if (y >= 0 && y < SH_SCR_H && xr >= 0 && xr + 8 <= SH_SCR_W)
+                    for (b = 0; b < 8; b++) c->latch[b] = c->scr[(sh_u32)y * SH_SCR_W + xr + b];
+                v = fill(c, t->rcol * 8, y, t->rcol * 8 + t->rstride - 1, y, t->mask[t->i % 8]);
+                YIELD(v);
+            }
+        }
+    }
+    SHOW_PAL;
+    for (j = 0; j < 8; j++) t->mask[j] = 0;
+    for (t->k = 0; t->k < 8; t->k++) {
+        more_bits(c, t, 8);
+        for (t->i = 0; t->i < t->rh; t->i++) {
+            v = put_src_latched(c, t, t->ry + t->i, t->i, t->mask[t->i % 8]);
             YIELD(v);
         }
     }
@@ -339,16 +557,16 @@ static sh_s32 style10(sh_comp *c, sh_trans *t)
     if (BLACK) {
         for (t->i = 0; t->i < H / 2; t->i++) {
             v = black_line(c, 2 * t->i, 0xFF) + black_line(c, H - 1 - 2 * t->i, 0xFF);
-            YIELD(v + (V2 ? 0 : 1 * MS));
+            YIELD(v + (V2 ? 0 : delay_ms(c, 1)));
         }
         STOP_IF_V3
-        YIELD(5 * MS);
+        YIELD(delay_ms(c, 5));
     }
     SHOW_PAL;
     for (t->i = 0; t->i < H / 2; t->i++) {
         v = put(c, t->buf, COL0, c->win_y + 2 * t->i, 0, 2 * t->i, W, 1, 0xFF, SEE);
         v += put(c, t->buf, COL0, c->win_y + H - 1 - 2 * t->i, 0, H - 1 - 2 * t->i, W, 1, 0xFF, SEE);
-        YIELD(v + 5 * MS);
+        YIELD(v + delay_ms(c, 5));
     }
     v = put(c, t->buf, COL0, c->win_y, 0, 0, W, H, 0xFF, SEE);
     YIELD(v);
@@ -399,10 +617,18 @@ static void start(sh_comp *c, int style, int flags, int b, sh_u8 pal[16][3])
 {
     sh_trans *t = &c->t;
     t->pc = 0; t->style = (sh_u8)style; t->flags = (sh_u8)flags; t->buf = (sh_u8)b;
+    c->due_ns = 0;                 /* copies outside a transition take no time here */
     copy_bytes(t->pal, pal, sizeof t->pal);
 }
 
 int sh_comp_busy(const sh_comp *c) { return c->t.pc >= 0; }
+
+void sh_comp_waited(sh_comp *c, sh_u32 us)
+{
+    sh_u32 due = c->due_ns;
+    pass(c, us * 1000ul);
+    c->due_ns = due;               /* the host has spent it already */
+}
 
 sh_s32 sh_comp_step(sh_comp *c)
 {
@@ -417,6 +643,9 @@ sh_s32 sh_comp_step(sh_comp *c)
     case 9:  return style9(c, t);
     case 10: return style10(c, t);
     case 11: return style11(c, t);
+    case 12: return style12(c, t);
+    case 13: return style9_at(c, t);
+    case 14: return style14(c, t);
     }
     t->pc = -1;
     return SH_DONE;
@@ -436,7 +665,7 @@ void sh_comp_init(sh_comp *c, int ver, const sh_gfx_host *host, sh_u8 *scr, sh_u
     c->rnd = rnd;
     c->win_y = (sh_s16)(ver == 2 ? 15 : 16);
     c->t.pc = -1;
-    for (i = 0; i < (sh_u32)SH_SCR_W * SH_SCR_H; i++) scr[i] = 0;
+    for (i = 0; i < (sh_u32)SH_SCR_W * SH_SCR_HX; i++) scr[i] = 0;
     for (i = 0; i < (sh_u32)SH_WIN_W * SH_WIN_H; i++) buf_a[i] = buf_b[i] = 0;
     copy_bytes(c->frame_name, ver == 3 ? "FREFRE" : "", 7);
 }
@@ -630,16 +859,19 @@ void sh_comp_tick(sh_comp *c, sh_u32 now)
         k = a->frame[sl->f];
         sx = (int)(((sh_u32)k * a->h / a->img_h) * a->w);
         sy = (int)(((sh_u32)k * a->h) % a->img_h);
-        for (r = 0; r < a->h; r++) {
-            int yd = a->y + r, ys = sy + r;
-            if (yd >= SH_SCR_H || ys >= sl->pic.h) continue;
-            for (i = 0; i < a->w; i++) {
-                int xd = a->x + i, xs = sx + i;
-                sh_u8 p;
-                if (xd >= SH_SCR_W || xs >= sl->pic.w) continue;
-                p = sl->pic.pix[(sh_u32)ys * sl->pic.w + xs];
-                if (c->masked_anims && p == 8) continue;
-                c->scr[(sh_u32)yd * SH_SCR_W + xd] = p;
+        {
+            int n = a->w;                          /* (x and y are never negative: u16) */
+            if (SH_SCR_W - a->x < n) n = SH_SCR_W - a->x;
+            if (sl->pic.w - sx < n) n = sl->pic.w - sx;
+            for (r = 0; r < a->h && n > 0; r++) {
+                int yd = a->y + r, ys = sy + r;
+                const sh_u8 *src;
+                sh_u8 *d;
+                if (yd >= SH_SCR_H || ys >= sl->pic.h) continue;
+                src = sl->pic.pix + (sh_u32)ys * sl->pic.w + sx;
+                d = c->scr + (sh_u32)yd * SH_SCR_W + a->x;
+                if (!c->masked_anims) { copy_bytes(d, src, (sh_u32)n); continue; }
+                for (i = 0; i < n; i++) if (src[i] != 8) d[i] = src[i];
             }
         }
         if (++sl->f >= a->steps) sl->f = 0;
@@ -669,6 +901,21 @@ static void v2_anims(sh_comp *c, const char *pic, int append)
 }
 
 void sh_comp_v2_pending(sh_comp *c, int n) { c->pending = (sh_s16)n; }
+
+void sh_comp_v2_anims(sh_comp *c, const char *pic, int opaque)
+{
+    v2_anims(c, pic, 0);
+    c->masked_anims = (sh_u8)!opaque;
+}
+
+void sh_comp_anims_hold(sh_comp *c, int hold)
+{
+    int i;
+    for (i = 0; i < c->nslots; i++)
+        if (hold ? c->slot[i].id > 0 : c->slot[i].id < 0) c->slot[i].id = (sh_s16)-c->slot[i].id;
+}
+
+void sh_comp_anims_free(sh_comp *c) { slots_free(c); }
 
 void sh_comp_v2_show(sh_comp *c, const sh_script *sc, int n)
 {
@@ -737,8 +984,118 @@ static void box_restore(sh_comp *c)
         copy_bytes(c->scr + (SH_SAVE_Y + y) * SH_SCR_W + SH_SAVE_X, c->boxsave + y * SH_SAVE_W, SH_SAVE_W);
 }
 
-/* T_ADV1 0x144D9 with colour bit 0x10: each glyph line ORed with itself one pixel left
- * (bold), drawn in colour col where its bits are set, at a byte-aligned x. */
+/* T_ADV1 0x144D9 / J_ADV1 0x11F5:0x123: drawn in colour col where the glyph's bits are set,
+ * at a byte-aligned x; bold 1 (colour bit 0x10): each line ORed with itself one pixel left.
+ * bold 2 (T_ADV1 0x12AB:0x1B8, Sakura's credits): ORed one pixel right, the bit pushed out
+ * of the byte lost, at the exact x. */
+static void glyphs_b(sh_comp *c, int x, int y, const char *s, int n, sh_u8 col, int bold)
+{
+    int i, r, b;
+    if (bold != 2) x &= ~7;              /* 0x12AB:0x1B8 draws at any x */
+    for (i = 0; i < n; i++, x += 8) {
+        const sh_u8 *g = c->font + 16 * (sh_u8)s[i];
+        if (x + 8 > SH_SCR_W) break;
+        for (r = 0; r < 16; r++) {
+            sh_u8 bits = (sh_u8)(bold == 2 ? g[r] | (g[r] >> 1) : bold ? g[r] | (g[r] << 1) : g[r]);
+            sh_u8 *o;
+            if (y + r < 0 || y + r >= SH_SCR_HX) continue;
+            o = c->scr + (y + r) * SH_SCR_W + x;
+            for (b = 0; b < 8; b++) c->latch[b] = o[b];   /* read first (write mode 2) */
+            for (b = 0; b < 8; b++) if (bits & (0x80 >> b)) o[b] = col;
+        }
+    }
+}
+
+/* ---- drawing for the programs' own screens (doc/frontend.md) ---- */
+
+void sh_comp_clear(sh_comp *c, int col)
+{
+    sh_u32 i;
+    for (i = 0; i < (sh_u32)SH_SCR_W * SH_SCR_HX; i++) c->scr[i] = (sh_u8)col;
+}
+
+void sh_comp_box(sh_comp *c, int x0, int y0, int x1, int y1, int col, int filled)
+{
+    int x, y, a = x0 < 0 ? 0 : x0, b = x1 >= SH_SCR_W ? SH_SCR_W - 1 : x1;
+    for (y = y0 < 0 ? 0 : y0; y <= y1 && y < SH_SCR_HX; y++) {
+        sh_u8 *o = c->scr + (sh_u32)y * SH_SCR_W;
+        if (filled || y == y0 || y == y1) { for (x = a; x <= b; x++) o[x] = (sh_u8)col; continue; }
+        if (x0 >= 0 && x0 < SH_SCR_W) o[x0] = (sh_u8)col;
+        if (x1 >= 0 && x1 < SH_SCR_W) o[x1] = (sh_u8)col;
+    }
+}
+
+void sh_comp_invert(sh_comp *c, int x0, int y0, int x1, int y1)
+{
+    int x, y, a = x0 < 0 ? 0 : x0, b = x1 >= SH_SCR_W ? SH_SCR_W - 1 : x1;
+    for (y = y0 < 0 ? 0 : y0; y <= y1 && y < SH_SCR_H; y++) {
+        sh_u8 *o = c->scr + (sh_u32)y * SH_SCR_W;
+        for (x = a; x <= b; x++) o[x] ^= 15;
+    }
+}
+
+void sh_comp_print(sh_comp *c, int x, int y, const char *s, int n, int colour, int bg)
+{
+    if (!c->font) return;
+    if (bg >= 0) sh_comp_box(c, x & ~7, y, (x & ~7) + n * 8 - 1, y + 15, bg, 1);
+    glyphs_b(c, x, y, s, n, (sh_u8)(colour & 15), colour & 0x20 ? 2 : (colour & 0x10) != 0);
+}
+
+int sh_comp_picture(sh_comp *c, const char *name, int x, int y, sh_u8 pal_out[16][3])
+{
+    return load_into(c, -1, name, x, y, 0, pal_out);
+}
+
+int sh_comp_load_buffer(sh_comp *c, const char *name, sh_u8 pal_out[16][3])
+{
+    return load_into(c, 0, name, 0, 0, 0, pal_out);
+}
+
+void sh_comp_dissolve(sh_comp *c, int y, int flags, sh_u8 pal[16][3])
+{
+    start(c, 12, flags & 1, 0, pal);
+    c->t.by = (sh_s16)y;
+}
+
+int sh_comp_load_packed(sh_comp *c, int b, const char *name, sh_u8 pal_out[16][3], int *w, int *h)
+{
+    sh_image img;
+    if (!name || !name[0] || c->host.load_pic(c->host.ctx, name, &img) != SH_OK) return SH_ERR_DATA;
+    if ((sh_u32)img.w * img.h > (sh_u32)SH_WIN_W * SH_WIN_H || (img.w & 7)) {
+        c->host.free_pic(c->host.ctx, &img);
+        return SH_ERR_DATA;
+    }
+    copy_bytes(c->buf[b], img.pix, (sh_u32)img.w * img.h);
+    if (pal_out) copy_bytes(pal_out, img.pal, sizeof img.pal);
+    *w = img.w; *h = img.h;
+    c->host.free_pic(c->host.ctx, &img);
+    return SH_OK;
+}
+
+void sh_comp_dissolve_at(sh_comp *c, int b, int w, int h, int col, int y, int flags, sh_u8 pal[16][3])
+{
+    start(c, 13, flags & 1, b, pal);
+    c->t.src = 0;
+    c->t.rstride = (sh_s16)w; c->t.rh = (sh_s16)h;
+    c->t.rcol = (sh_s16)col; c->t.ry = (sh_s16)y;
+}
+
+void sh_comp_dissolve_at_src(sh_comp *c, const sh_u8 *src, int w, int h, int col, int y, int flags,
+                             sh_u8 pal[16][3])
+{
+    sh_comp_dissolve_at(c, 0, w, h, col, y, flags, pal);
+    c->t.src = src;
+}
+
+void sh_comp_dissolve_src(sh_comp *c, const sh_u8 *src, int w, int h, int col, int y, int flags,
+                          sh_u8 pal[16][3])
+{
+    start(c, 14, flags & 3, 0, pal);
+    c->t.src = src;
+    c->t.rstride = (sh_s16)w; c->t.rh = (sh_s16)h;
+    c->t.rcol = (sh_s16)col; c->t.ry = (sh_s16)y;
+}
+
 static void glyphs(sh_comp *c, int x, int y, const char *s, int n, sh_u8 col)
 {
     int i, r, b;
@@ -783,31 +1140,36 @@ void sh_comp_text(sh_comp *c, int op, int col, int row, const char *s, int n)
 /* Sakura's key icon is a lid with nothing under it (quirks.md Q1).  Complete it the way
  * 3SIS's icon is built, in our own drawing: a white bowl with a face looking out under the
  * lid (rows 11-15), and a splash above the lid on frame 3, the first fully down.  The lid
- * itself, its colours and its animation stay as shipped.  Rows are 16-bit masks, bit 15 =
- * the leftmost pixel (no static tables: the Palm build has no globals). */
+ * itself, its colours, and its animation stay as shipped.  Rows are 16-bit masks, bit 15 =
+ * the leftmost pixel (no static tables: the Palm build has no globals).  Two strips have the
+ * lid: PUSH on black (colour 0, the text box) and PUSH2 on white (colour 15, the character
+ * intro, T_ADV1 0xE80C); the bowl and splash are drawn in the other one, white on black as
+ * 3SIS's, black on white. */
 static void sakura_icon(sh_comp *c)
 {
     const sh_u16 bowl[5] = { 0x0FF0, 0x3FFC, 0x67E6, 0x7E7E, 0x3FFC };
     const sh_u16 splash[7] = { 0x0240, 0x2004, 0x0990, 0x4002, 0x1248, 0x8001, 0x2424 };
     sh_u8 *p = c->icon.pix;
-    int w = c->icon.w, f, x, y, top, bot;
+    int w = c->icon.w, f, x, y, top, bot, bg = p[15 * w], ink;
+    if (bg != 0 && bg != 15) return;
+    ink = bg ? 0 : 15;
     for (y = 11; y < 16; y++)                    /* only a strip with nothing under the lid */
-        for (x = 0; x < 16; x++) if (p[y * w + x]) return;
+        for (x = 0; x < 16; x++) if (p[y * w + x] != bg) return;
     for (f = 0; f < 8; f++) {
         top = -1; bot = -1;                      /* the lid's rows in this frame */
         for (y = 0; y < 16; y++)
             for (x = 0; x < 16; x++)
-                if (p[y * w + f * 16 + x]) { if (top < 0) top = y; bot = y; }
+                if (p[y * w + f * 16 + x] != bg) { if (top < 0) top = y; bot = y; }
         for (y = 0; y < 5; y++) {
             if (11 + y >= top && 11 + y <= bot) continue;    /* the lid covers it */
             for (x = 0; x < 16; x++)
-                if (bowl[y] & (0x8000u >> x)) p[(11 + y) * w + f * 16 + x] = 15;
+                if (bowl[y] & (0x8000u >> x)) p[(11 + y) * w + f * 16 + x] = (sh_u8)ink;
         }
         if (f == 3)
             for (y = 0; y < 7; y++)
                 for (x = 0; x < 16; x++)
-                    if ((splash[y] & (0x8000u >> x)) && !p[(3 + y) * w + f * 16 + x])
-                        p[(3 + y) * w + f * 16 + x] = 15;
+                    if ((splash[y] & (0x8000u >> x)) && p[(3 + y) * w + f * 16 + x] == bg)
+                        p[(3 + y) * w + f * 16 + x] = (sh_u8)ink;
     }
 }
 

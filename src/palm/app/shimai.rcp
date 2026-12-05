@@ -1,0 +1,57 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Shimai Engine for the Palm: the 68k app's resources.  The ARM block's resources
+// (core.rcp, made by tools/palm/core_rcp.py) are added after this file by the Makefile.
+#include "resource.h"
+
+VERSION ID 1 "1.0"
+APPLICATIONICONNAME ID 1000 "Shimai"
+
+// Full screen; resized to the display at run time (landscape, input area closed).  Its menu
+// opens from the bar under the picture (main.c, drawBar).
+FORM ID MainForm AT (0 0 160 160)
+NOFRAME
+USABLE
+MENUID MainMenuBar
+BEGIN
+END
+
+MENU ID MainMenuBar
+BEGIN
+	PULLDOWN "Options"
+	BEGIN
+		MENUITEM "Music: FM" ID MenuMusicFM "F"
+		MENUITEM "Music: CD" ID MenuMusicCD "C"
+		MENUITEM SEPARATOR
+		MENUITEM "About Shimai Engine" ID MenuAbout "A"
+	END
+END
+
+// Shown before the game when /SHIMAI/ holds more than one (main.c, chooseGame): a row a game,
+// its title and its folder (drawn by main.c's chooseRow).
+FORM ID ChooseForm AT (0 0 160 160)
+USABLE
+BEGIN
+	TITLE "Shimai Engine"
+	LABEL "Choose a game:" AUTOID AT (4 18)
+	LIST "" ID ChooseList AT (2 32 156 110) VISIBLEITEMS 10
+	BUTTON "Play" ID ChoosePlay AT (4 145 40 12)
+	BUTTON "Quit" ID ChooseQuit AT (PREVRIGHT+6 PREVTOP 40 12)
+END
+
+ALERT ID ErrorAlert
+ERROR
+BEGIN
+	TITLE "Shimai Engine"
+	MESSAGE "^1^2^3"
+	BUTTONS "OK"
+END
+
+ALERT ID AboutAlert
+INFORMATION
+BEGIN
+	TITLE "About Shimai Engine"
+	MESSAGE "Shimai Engine 1.0\nBy cyberpunkgothic\nGame: /SHIMAI/^1/\nGPL-2.0 or later\n\nFM: PMDIBM (KAJA) on ymfm (Aaron Giles)\nCD: libmad (Underbit)"
+	BUTTONS "OK"
+END
+
+DATA "code" ID 1 "code0001.bin"

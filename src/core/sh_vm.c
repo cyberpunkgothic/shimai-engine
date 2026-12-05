@@ -1,5 +1,8 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later
+ * Copyright (c) 2026 cyberpunkgothic.  Part of Shimai Engine; see LICENSE. */
 /* Shimai Engine: the script machine.  See sh_vm.h. */
 #include "sh_vm.h"
+#include "sh_fix.h"
 
 static sh_u16 w16(const sh_u8 *d, sh_u32 p) { return (sh_u16)(d[p] | (d[p + 1] << 8)); }
 
@@ -101,13 +104,12 @@ static int text_flow(sh_vm *vm)
 }
 
 /* Text at pc: everything up to the next command byte, with %nnn names put in. */
-static void take_chunk(sh_vm *vm)
+static sh_u32 put_text(sh_vm *vm, const sh_u8 *d, sh_u32 len)
 {
-    const sh_u8 *d = vm->sc.d;
-    sh_u32 p = vm->pc;
+    sh_u32 p = 0;
     int n = 0;
-    while (p < vm->sc.len && d[p] >= 0x20 && n < SH_CHUNK - 16) {
-        if (d[p] == '%' && p + 3 < vm->sc.len && d[p + 1] >= '0' && d[p + 1] <= '9') {
+    while (p < len && d[p] >= 0x20 && n < SH_CHUNK - 16) {
+        if (d[p] == '%' && p + 3 < len && d[p + 1] >= '0' && d[p + 1] <= '9') {
             int k = (d[p + 1] - '0') * 100 + (d[p + 2] - '0') * 10 + (d[p + 3] - '0');
             const char *s = (k >= 1 && k <= SH_NAMES) ? vm->names[k - 1] : "";
             while (*s && n < SH_CHUNK - 1) vm->chunk[n++] = *s++;
@@ -118,7 +120,21 @@ static void take_chunk(sh_vm *vm)
     }
     vm->chunk_len = (sh_u16)n;
     vm->chunk_pos = 0;
-    vm->pc = p;
+    return p;
+}
+
+static void take_chunk(sh_vm *vm)
+{
+    const sh_u8 *d = vm->sc.d;
+    sh_u32 p = vm->pc, e = p;
+    if (vm->fix_text) {          /* a typing slip put right (quirks.md Q27): the text as a whole */
+        sh_u8 fixed[SH_FIX_MAX];
+        int n;
+        while (e < vm->sc.len && d[e] >= 0x20 && e - p < SH_FIX_MAX / 2) e++;
+        n = e - p < SH_FIX_MAX / 2 ? sh_text_fix(vm->cur, d + p, e - p, fixed) : -1;
+        if (n >= 0) { put_text(vm, fixed, (sh_u32)n); vm->pc = e; return; }
+    }
+    vm->pc = p + put_text(vm, d + p, vm->sc.len - p);
 }
 
 /* The program's text loop ends at 00: wait for a key, then close the box.  (Commands that

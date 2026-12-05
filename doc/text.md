@@ -33,7 +33,7 @@ Bytes from 0x20 up, except `%`, are gathered and printed as one piece when a com
 characters as fit on the line are drawn at once (no typing effect); when the 64th column is
 passed the next line starts at column 0, mid-word (the scripts break their lines
 themselves). After each piece, once the row reaches 3 (box height / 16 - 1), the program
-waits for a key, clears the box and goes back to the top.
+waits for a key, clears the box, and goes back to the top.
 
 | byte | v3 (Sakura) | v2 (3SIS, Runaway City) |
 |---|---|---|
@@ -53,7 +53,8 @@ returns, a new script; 0F, 10: endings) leave it by a jump straight to the funct
 (0xD013), so they don't wait and the box stays open. Checked in DOSBox-X: 3SIS SK_101's
 `'Yes?', 01, 04 SK_102` goes on to SK_102's text after one key, with no wait on an empty box.
 Empty waits do happen at 00 after a 01, about 0.2% of waits in random play: mostly a chapter
-title card (Sakura T_01, T_02) held until a key.
+title card (Sakura T_01, T_02) held until a key. Checked in DOSBox-X: Sakura's `CS201` holds
+its card `T_02`, the box empty and the key icon going, until a key (quirks.md Q6).
 
 A block starts with the box cleared and printing at the top: a script's main code (0xD07C)
 and a choice's code (0xD75B). A call (0B 38 / 0B 39, 0xB5CF / 0xB63E) runs the loop again

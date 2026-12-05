@@ -1,11 +1,20 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later
+ * Copyright (c) 2026 cyberpunkgothic.  Part of Shimai Engine; see LICENSE. */
 /* shtool: desktop checks of the core's decoders.
  *   shtool gra IN.GRA [OUT.BMP]   header, animation records; the picture as an 8-bit BMP
+ *   shtool clean GAMEDIR [--palm] [--delete]
+ *                                 the game folder tidied (sh_tidy.h): superfluous files deleted,
+ *                                 top-level pictures and scripts moved into GRA\ and OVL\; listed
+ *                                 only without --delete; --palm also the music the Palm can't play
+ *                                 (the player does the desktop's at start-up)
  */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include "../core/sh_gra.h"
 #include "../core/sh_petals.h"
+#include "../core/sh_clean.h"
+#include "../host/sh_tidy.h"
 
 static sh_u8 *load(const char *path, sh_u32 *len)
 {
@@ -73,7 +82,7 @@ static int cmd_gra(int argc, char **argv)
     wl = sh_gra_work_size(&info);
     work = (sh_u8 *)malloc(wl);
     r = sh_gra_decode(d, len, &info, work, wl);
-    printf("decode: %s\n", r == SH_OK ? "ok" : "FAILED");
+    printf("decode: %s\n", r == SH_OK ? "ok" : r == SH_ERR_SHORT ? "damaged (the data end first; the rest colour 0)" : "FAILED");
     if (argc > 3 && write_bmp(argv[3], work + 2 * info.width, info.width, info.height, info.palette))
         printf("can't write %s\n", argv[3]);
     free(work);
@@ -105,7 +114,9 @@ static int cmd_petals(char **argv)
     static sh_petals ps;
     long n = atol(argv[4]), s;
     int i;
-    sh_petals_init(&ps, atoi(argv[2]), strtoul(argv[3], NULL, 0));
+    static sh_u32 seed;
+    seed = strtoul(argv[3], NULL, 0);
+    sh_petals_init(&ps, atoi(argv[2]), &seed);
     for (s = 0; s <= n; s++) {
         for (i = 0; i < SH_PETALS; i++)
             printf("%d %d %d ", ps.p[i].x & ~7, ps.p[i].y, sh_petals_frame(&ps.p[i]));
@@ -115,11 +126,52 @@ static int cmd_petals(char **argv)
     return 0;
 }
 
+/* ------------------------------------------------------------------------ clean */
+static void clean_note(void *ctx, int v, const char *path, const char *why, int failed)
+{
+    int act = *(int *)ctx;
+    const char *verdict = failed ? (v == SH_CLEAN_MOVE ? "NOT moved" : "NOT removed")
+                        : v == SH_CLEAN_LEAVE ? "left"
+                        : v == SH_CLEAN_MOVE ? (act ? "moved" : "to move")
+                        : act ? "removed" : "to remove";
+    printf("  %-11s %-18s %s\n", verdict, path, why);
+}
+
+static int cmd_clean(int argc, char **argv)
+{
+    sh_tidy_result r;
+    int i, act = 0, target = SH_FOR_DESKTOP;
+    const char *title;
+    for (i = 3; i < argc; i++) {
+        if (!strcmp(argv[i], "--palm")) target = SH_FOR_PALM;
+        else if (!strcmp(argv[i], "--delete")) act = 1;
+        else { fprintf(stderr, "shtool clean: what is %s?\n", argv[i]); return 2; }
+    }
+    if (!sh_tidy(argv[2], target, 0, NULL, NULL, NULL, &r)) {
+        printf("%s: not a game folder Shimai Engine knows (no T_ADV1.EXE, J_ADV1.EXE or MEI.EXE)\n", argv[2]);
+        return 1;
+    }
+    title = r.game == SH_GAME_SAKURA ? "Season of the Sakura"
+          : r.game == SH_GAME_3SIS ? "The Three Sisters' Story" : "Runaway City";
+    printf("%s: %s, for %s%s\n", argv[2], title, target == SH_FOR_PALM ? "the Palm" : "the desktop",
+           act ? "" : " (a list only: --delete does it)");
+    sh_tidy(argv[2], target, act, NULL, clean_note, &act, &r);
+    printf("kept %lu files (%.1f MB); %s %lu (%.1f MB); %s %lu; left %lu (%.1f MB)\n",
+           r.n[SH_CLEAN_KEEP] + r.n[SH_CLEAN_MOVE], (r.bytes[SH_CLEAN_KEEP] + r.bytes[SH_CLEAN_MOVE]) / 1048576,
+           act ? "removed" : "to remove", r.n[SH_CLEAN_REMOVE], r.bytes[SH_CLEAN_REMOVE] / 1048576,
+           act ? "moved" : "to move", r.n[SH_CLEAN_MOVE],
+           r.n[SH_CLEAN_LEAVE], r.bytes[SH_CLEAN_LEAVE] / 1048576);
+    if (r.failed) printf("%d failed\n", r.failed);
+    return r.failed ? 1 : 0;
+}
+
 int main(int argc, char **argv)
 {
+    if (argc >= 3 && !strcmp(argv[1], "clean")) return cmd_clean(argc, argv);
     if (argc >= 5 && !strcmp(argv[1], "petals")) return cmd_petals(argv);
     if (argc >= 3 && !strcmp(argv[1], "gra")) return cmd_gra(argc, argv);
     if (argc >= 3 && !strcmp(argv[1], "exeanim")) return cmd_exeanim(argv);
-    fprintf(stderr, "usage: shtool gra IN.GRA [OUT.BMP] | shtool exeanim PROGRAM.EXE\n");
+    fprintf(stderr, "usage: shtool gra IN.GRA [OUT.BMP] | shtool exeanim PROGRAM.EXE\n"
+                    "       shtool clean GAMEDIR [--palm] [--delete]\n");
     return 2;
 }

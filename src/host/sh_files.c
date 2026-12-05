@@ -1,6 +1,15 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later
+ * Copyright (c) 2026 cyberpunkgothic.  Part of Shimai Engine; see LICENSE. */
 /* Shimai Engine: a game folder on a desktop system.  See sh_files.h. */
 #include <stdlib.h>
 #include <string.h>
+#ifdef _WIN32
+#include <direct.h>
+#else
+#include <dirent.h>
+#include <strings.h>
+#include <sys/stat.h>
+#endif
 #include "sh_files.h"
 
 static void upper(char *d, const char *s, int max)
@@ -17,6 +26,21 @@ static void lower(char *d, const char *s, int max)
     d[i] = 0;
 }
 
+#ifndef _WIN32
+/* dir/name, whatever the case of name's letters on the disk: the path into out */
+static int find_ci(const char *dir, const char *name, char *out, size_t size)
+{
+    DIR *d = opendir(dir);
+    struct dirent *e;
+    int found = 0;
+    if (!d) return 0;
+    while (!found && (e = readdir(d)) != NULL)
+        if (!strcasecmp(e->d_name, name)) { snprintf(out, size, "%s/%s", dir, e->d_name); found = 1; }
+    closedir(d);
+    return found;
+}
+#endif
+
 static FILE *try_open(const char *dir, const char *sub, const char *name, const char *ext)
 {
     char path[1400], n[128], s[16], e[16];
@@ -27,7 +51,22 @@ static FILE *try_open(const char *dir, const char *sub, const char *name, const 
     if ((fp = fopen(path, "rb")) != NULL) return fp;
     lower(n, name, sizeof n); lower(s, sub, sizeof s); lower(e, ext, sizeof e);
     sprintf(path, "%s/%s%s%s", dir, s, n, e);
-    return fopen(path, "rb");
+    if ((fp = fopen(path, "rb")) != NULL) return fp;
+#ifndef _WIN32
+    /* in any mix of cases (the CD's recordings are Sos01.mp3 and so on) */
+    {
+        char want[160], folder[1400];
+        size_t k = strlen(sub);
+        snprintf(folder, sizeof folder, "%s", dir);
+        if (k) {
+            snprintf(want, sizeof want, "%.*s", (int)(k - (sub[k - 1] == '/')), sub);
+            if (!find_ci(dir, want, folder, sizeof folder)) return NULL;
+        }
+        snprintf(want, sizeof want, "%s%s", name, ext);
+        if (find_ci(folder, want, path, sizeof path)) return fopen(path, "rb");
+    }
+#endif
+    return NULL;
 }
 
 FILE *sh_files_open(const sh_files *f, const char *sub, const char *name, const char *ext)
@@ -70,6 +109,72 @@ static void load_exe_anims(sh_files *f)
     free(d);
 }
 
+/* Where the program's data segment starts in its file: the start-up code's first
+ * instruction loads it (Borland C, mov dx,DGROUP); 0 if that isn't there. */
+static sh_u32 data_start(const sh_u8 *d, sh_u32 len)
+{
+    sh_u32 hdr, p;
+    if (len < 0x20) return 0;
+    hdr = (sh_u32)(d[8] | (d[9] << 8)) * 16;
+    p = hdr + (sh_u32)(d[0x16] | (d[0x17] << 8)) * 16 + (sh_u32)(d[0x14] | (d[0x15] << 8));
+    if (p + 3 > len || d[p] != 0xBA) return 0;
+    return hdr + (sh_u32)(d[p + 1] | (d[p + 2] << 8)) * 16;
+}
+
+/* From the program's data: the hero's name (%001: the name table's second 16-byte entry)
+ * and the save files' name, the part of its pattern ("%s\SSSDATA%1d.%03d") before the
+ * slot. */
+static void read_program_data(sh_files *f, const sh_u8 *d, sh_u32 len, sh_u32 names, sh_u32 save_fmt)
+{
+    sh_u32 i, p;
+    p = f->data + names + 16;
+    for (i = 0; i < sizeof f->hero - 1 && p + i < len && d[p + i]; i++) f->hero[i] = (char)d[p + i];
+    f->hero[i] = 0;
+    if (save_fmt) {
+        p = f->data + save_fmt;
+        while (p < len && d[p] && d[p] != '\\') p++;          /* past "%s\" */
+        if (p < len && d[p] == '\\') p++;
+        for (i = 0; i < sizeof f->save_prefix - 1 && p + i < len; i++) {
+            sh_u8 ch = d[p + i];
+            if (!((ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9') || ch == '_')) break;
+            f->save_prefix[i] = (char)ch;
+        }
+        f->save_prefix[i] = 0;
+    }
+}
+
+static void make_dir(const char *path)
+{
+#ifdef _WIN32
+    _mkdir(path);
+#else
+    mkdir(path, 0755);
+#endif
+}
+
+/* A file the program keeps where its saves go (T_ADV1 0x115C1: every .000 file, in TMP,
+ * TEMP, or C:\), here Saves/<game>/ beside Shimai Engine. */
+FILE *sh_files_save_named(const sh_files *f, const char *base, const char *name, const char *mode)
+{
+    char path[1200];
+    if (mode[0] == 'w') {
+        snprintf(path, sizeof path, "%sSaves", base);
+        make_dir(path);
+        snprintf(path, sizeof path, "%sSaves/%s", base, f->id);
+        make_dir(path);
+    }
+    snprintf(path, sizeof path, "%sSaves/%s/%s", base, f->id, name);
+    return fopen(path, mode);
+}
+
+FILE *sh_files_save(const sh_files *f, const char *base, int slot, const char *mode)
+{
+    char name[32];
+    if (!f->save_prefix[0] || slot < 1 || slot > 9) return NULL;
+    snprintf(name, sizeof name, "%s%d.000", f->save_prefix, slot);
+    return sh_files_save_named(f, base, name, mode);
+}
+
 static int has(sh_files *f, const char *name)
 {
     FILE *fp = sh_files_open(f, "", name, "");
@@ -84,18 +189,41 @@ int sh_files_open_game(sh_files *f, const char *dir)
     strncpy(f->dir, dir, sizeof f->dir - 1);
     if (has(f, "T_ADV1.EXE")) {
         f->ver = 3; f->id = "Sakura"; f->title = "Season of the Sakura"; f->program = "T_ADV1.EXE";
-        f->first = "CS101"; f->frame = "FREFRE"; f->hz = 105.1;
+        f->first = "CS101"; f->frame = "FREFRE"; f->hz = SH_TIMER_HZ;
         f->icon_seq = seq_sak; f->icon_n = 17;
     } else if (has(f, "J_ADV1.EXE")) {
-        f->ver = 2; f->id = "3SIS"; f->title = "The Three Sisters' Story"; f->program = "J_ADV1.EXE";
-        f->first = "SK_101"; f->frame = "FLERIN"; f->hz = 102.0;
+        f->ver = 2; f->id = "3SIS"; f->title = "The Three Sisters' Story 1.1"; f->program = "J_ADV1.EXE";
+        f->first = "SK_101"; f->frame = "FLERIN"; f->hz = SH_TIMER_HZ;
         f->icon_seq = seq_sis; f->icon_n = 18;
     } else if (has(f, "MEI.EXE")) {
         f->ver = 2; f->id = "Runaway"; f->title = "Runaway City"; f->program = "MEI.EXE";
-        f->first = "OP_01"; f->frame = "MEIF"; f->hz = 108.4;
+        f->first = "OP_01"; f->frame = "MEIF"; f->hz = SH_TIMER_HZ;
         f->icon_seq = seq_sak; f->icon_n = 17;
     } else
         return SH_ERR_DATA;
+    {
+        /* data segments (T_ADV1 0x18760, J_ADV1 0x17710, 1.0's 0x176A0, MEI 0x178F0); name
+         * tables (DS:0x536 / 0x49A / 0x45C); the save names (DS:0x511 / 0x475 / 0x437).
+         * The Three Sisters' Story 1.0 (the floppy release) has its data 290 bytes on from
+         * 1.1's (the CD's), "Presented by" at 0x2A9 rather than 0x17E; its own save folder,
+         * as its scripts differ (a save holds a place in one). */
+        FILE *fp = sh_files_open(f, "", f->program, "");
+        sh_u32 len = 0, sh = 0;
+        sh_u8 *d = fp ? sh_files_load(fp, &len) : NULL;
+        f->data = d ? data_start(d, len) : 0;
+        if (!f->data) f->data = f->ver == 3 ? 0x18760 : f->id[0] == '3' ? 0x17710 : 0x178F0;
+        if (f->id[0] == '3' && d && f->data + 0x2A9 + 12 <= len && !memcmp(d + f->data + 0x2A9, "Presented by", 12)) {
+            sh = 290;
+            f->id = "3SIS-1.0";
+            f->title = "The Three Sisters' Story 1.0";
+        }
+        if (d) {
+            if (f->ver == 3) read_program_data(f, d, len, 0x536, 0x511);
+            else if (f->id[0] == '3') read_program_data(f, d, len, 0x49A + sh, 0x475 + sh);
+            else read_program_data(f, d, len, 0x45C, 0x437);
+        }
+        free(d);
+    }
     if (f->ver == 2) load_exe_anims(f);
     return SH_OK;
 }
@@ -115,7 +243,10 @@ static int h_load_pic(void *ctx, const char *name, sh_image *img)
     if (!d || sh_gra_info_read(d, len, &info) != SH_OK) { free(d); return SH_ERR_DATA; }
     wl = sh_gra_work_size(&info);
     work = (sh_u8 *)malloc(wl);
-    if (!work || sh_gra_decode(d, len, &info, work, wl) != SH_OK) { free(work); free(d); return SH_ERR_DATA; }
+    if (!work) { free(d); return SH_ERR_DATA; }
+    i = sh_gra_decode(d, len, &info, work, wl);        /* SH_ERR_SHORT: shown as far as it goes */
+    if (i == SH_ERR_SHORT) fprintf(stderr, "%s.GRA: damaged, its data end before the picture does\n", name);
+    else if (i != SH_OK) { free(work); free(d); return SH_ERR_DATA; }
     img->w = info.width; img->h = info.height;
     img->pix = (sh_u8 *)malloc((size_t)info.width * info.height);
     if (img->pix) memcpy(img->pix, work + 2 * info.width, (size_t)info.width * info.height);

@@ -1,3 +1,5 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later
+ * Copyright (c) 2026 cyberpunkgothic.  Part of Shimai Engine; see LICENSE. */
 /* shcon: run a game's scripts in the console (no pictures or sound), to test the machine.
  *   shcon GAMEDIR FIRST.OVL VER play            interactive: Enter for keys, numbers for choices
  *   shcon GAMEDIR FIRST.OVL VER auto SEED STEPS [-v]
@@ -7,6 +9,8 @@
 #include <stdlib.h>
 #include <string.h>
 #include "../core/sh_vm.h"
+#include "../core/sh_fix.h"
+#include "../host/sh_pick.h"
 
 static char gamedir[512];
 
@@ -62,7 +66,7 @@ int main(int argc, char **argv)
     ver = atoi(argv[3]);
     autoplay = !strcmp(argv[4], "auto");
     if (autoplay) { seed = strtoul(argv[5], NULL, 0); maxsteps = atol(argv[6]); verbose = argc > 7; }
-    srand((unsigned)seed);
+    sh_pick_seed(seed);
     sh_vm_init(&vm, argv[2], seed);
     strcpy(vm.names[0], "Hero");
 
@@ -77,6 +81,8 @@ int main(int argc, char **argv)
             if (!f) { printf("PROBLEM missing script %s (from %s)\n", vm.want, vm.cur); return 1; }
             free(script);
             script = load(f, &len);
+            vm.fix_text = !getenv("SH_ORIGINAL_BUGS");          /* typing slips put right (quirks.md Q27) */
+            if (script && vm.fix_text) sh_script_fix(vm.want, script, len);
             if (vm.resume ? verbose : 1) printf("%s %s\n", vm.resume ? "return to" : "script", vm.want);
             if (sh_vm_enter(&vm, script, len, ver) != SH_OK) { printf("PROBLEM %s: %s\n", vm.want, vm.err); return 1; }
             break;
@@ -111,7 +117,7 @@ int main(int argc, char **argv)
                     pick = atoi(b) - 1;
                     if (pick < 0 || pick >= n) pick = 0;
                 }
-            } else pick = rand() % n;
+            } else pick = sh_pick(n);
             if (verbose) printf("  > %s %s\n", sh_script_str(&vm.sc, vm.sc.verb[opts[pick][0]]),
                                 opts[pick][1] < 0 ? "" : sh_script_str(&vm.sc, vm.sc.subj[opts[pick][0]][opts[pick][1]]));
             if (sh_vm_choose(&vm, opts[pick][0], opts[pick][1]) != SH_OK) {

@@ -1,11 +1,13 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later
+ * Copyright (c) 2026 cyberpunkgothic.  Part of Shimai Engine; see LICENSE. */
 /* Shimai Engine: Season of the Sakura's falling petals.  See sh_petals.h and doc/petals.md. */
 #include "sh_petals.h"
 
 /* Borland C++ rand(): 0..32767 */
 static sh_s32 brand(sh_petals *ps)
 {
-    ps->seed = ps->seed * 22695477ul + 1ul;
-    return (sh_s32)((ps->seed >> 16) & 0x7FFF);
+    *ps->rnd = *ps->rnd * 22695477ul + 1ul;
+    return (sh_s32)((*ps->rnd >> 16) & 0x7FFF);
 }
 
 /* rand() * n / 32768 in 32-bit signed arithmetic, truncating towards zero as Borland's
@@ -22,11 +24,11 @@ static sh_u8 new_frame(sh_petals *ps)
     return f;
 }
 
-void sh_petals_init(sh_petals *ps, int limit, sh_u32 seed)
+void sh_petals_init(sh_petals *ps, int limit, sh_u32 *rnd)
 {
     int i;
     ps->limit = (sh_s16)limit;
-    ps->seed = seed;
+    ps->rnd = rnd;
     for (i = 0; i < SH_PETALS; i++) {
         sh_petal *p = &ps->p[i];
         p->vx = (sh_s16)(r(ps, 10) + 5);

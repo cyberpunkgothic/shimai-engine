@@ -1,3 +1,5 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later
+ * Copyright (c) 2026 cyberpunkgothic.  Part of Shimai Engine; see LICENSE. */
 /* Shimai Engine: JAST .GRA pictures.
  *
  * A .GRA file is a Pi picture (the PC-98 format by Yanagisawa) whose two-byte "Pi"
@@ -51,7 +53,7 @@ int sh_anim_parse(const sh_u8 *rec, sh_anim *out);
 /* OVL v2 games keep their records whole-byte in the program (J_ADV1.EXE, MEI.EXE...).
  * Find the next plausible record at or after *ofs: on success *ofs is its offset and the
  * record is in out; returns SH_ERR_DATA when there are no more.  A record counts when its
- * step count is 1-32, its name is letters, digits and '_' then zeros, its frames fit in its
+ * step count is 1-32, its name is letters, digits, and '_' then zeros, its frames fit in its
  * picture and on a 640x400 screen, and every step names a frame the picture holds. */
 int sh_anim_scan(const sh_u8 *exe, sh_u32 len, sh_u32 *ofs, sh_anim *out);
 

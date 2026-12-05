@@ -14,6 +14,9 @@ build/
 *.EXE
 *.exe
 games/
+# ...except JAST's pieces that ship with Shimai Engine (the font, the PC-98 logo; CREDITS.md)
+!third_party/jast/JAST.FNT
+!third_party/jast/logo/*.GRA
 
 # This machine's settings
 local_games.txt
@@ -21,5 +24,22 @@ local_games.txt
 __pycache__/
 *.pyc
 
-# Fetched by tools\get_sdl2.bat
+# Fetched by tools\get_sdl2.bat and tools\get_ymfm.bat
 third_party/SDL2/
+third_party/ymfm/
+
+# Fetched by tools\get_nukedsc55.bat and tools\get_minimp3.bat
+third_party/nukedsc55/
+third_party/minimp3/
+# Fetched by tools\get_libmad.bat
+third_party/libmad/
+# The user's own ROMs (never in the repository)
+ROMs/
+
+# Scratch space (measurements, downloads)
+.tmp/
+# The latest Palm build, kept in the project folder (tools/palm/palm_build.sh)
+/Shimai.prc
+
+# a local, untouched copy of a game for DOSBox-X tests (game data: never committed)
+Sakura_original/
