@@ -7,7 +7,7 @@
  *   - Memory: one arena from the app (shmem.c).  The block never calls the OS; for the card,
  *     the clock, input, and the display it calls back into the 68k app (ShHostReq).
  *   - The display: the 640x400 game screen at 3/4, 480x300, each output pixel the average of
- *     the area it covers (the user's choice over sharper ways, 28 November 2026).  Only what changed
+ *     the area it covers (the developer's choice over sharper ways, 28 November 2026).  Only what changed
  *     is redrawn: the screen is compared with a copy of what was last shown, four lines (three
  *     output lines) at a time.
  *   - Input: the pen is the mouse (moving it with the pen down, choosing as it lifts); the

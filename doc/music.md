@@ -150,7 +150,7 @@ bridges the four places the two assemblers differ (a label named `option`; quote
 given with EQU; OPTASM's `jc dword ptr` = `jnc` over a far `jmp`; OPTASM's accumulator form
 of `add ax,3`), and checks the result: byte for byte the games' copy. Shimai Engine plays
 its own copy (beside the player), so a game folder needs none (files.md); a `PMDIBM.COM` in
-the game folder is not used (the user's choice, 27 November 2026). Nothing in it had to be changed
+the game folder is not used (the developer's choice, 27 November 2026). Nothing in it had to be changed
 or fixed.
 
 **How Shimai Engine plays it.** It runs `PMDIBM.COM`, unchanged:
@@ -276,7 +276,7 @@ Three Sisters' Story and Runaway City (the PC-9801-26K's YM2203), NAX III DSP 6.
 of the Sakura (the PC-9801-86's YM2608). Both say "Public copy & use free", and 6.26 also that
 it may be built into software sold for profit without asking; Shimai Engine ships them
 unchanged in `third_party/nax/` (`NAX406.COM`, `NAX626.COM`; `NOTICE.md` there) and the build
-puts them in `NAX\` beside the player (the user's choice, 27 November 2026; a `NAX.COM` in the game
+puts them in `NAX\` beside the player (the developer's choice, 27 November 2026; a `NAX.COM` in the game
 folder is not used). Sakura's drums are samples in the YM2608's own 8 KB ROM: the user's copy,
 `ROMs\YM2608\ym2608_adpcm_rom.bin` beside Shimai Engine (Sakura plays without drums if it is
 missing). There is no open reimplementation of NAX; as with PMDIBM, the program itself is run:
@@ -389,7 +389,7 @@ PC-98 renders): every file is its song: Sakura 33 of 33, Runaway City 21 of 21, 
 - A song's file comes from its name in the program's table: `SK_nn.M` -> `Sosnn.mp3`,
   `SS_nn.M` -> `Sisnn.mp3`, `MT_nn.M` -> `Runnn.mp3`. A song with none (3SIS's start-up
   jingles `START1` and `START2`) plays in GS mode instead (its `.MID`, on the SC-55mk2,
-  resampled into the CD output), or in FM without the ROMs (the user's choice, 28 November 2026).
+  resampled into the CD output), or in FM without the ROMs (the developer's choice, 28 November 2026).
   The SC-55mk2 powers on with the CD mode, so the first jingle comes as in GS mode.
 - It repeats as CDM repeats a track, except a song PMD plays once (Runaway City's opening
   theme, read from its `.M` as in GS mode); fade (0, 0xFF, -1) and stop stop it at once, as
@@ -446,7 +446,7 @@ of this project: it goes in the game folder in place of `SK_01.M`.
 Measured (28 November 2026) over 100 s of every song of the three games, as the player plays them,
 mean RMS in dBFS: CD (the Memorial Collection's recordings) -21.5, FM -21.6, PC-98 -19.6
 (already at half DOSBox-X's level so that no song clips), and the SC-55mk2's own output
--27.2, the quietest by about 6 dB. At the user's request GS is raised by 7/4 (+4.9 dB) to
+-27.2, the quietest by about 6 dB. At the developer's request GS is raised by 7/4 (+4.9 dB) to
 -22.4: as much as its loudest peak allows (`SK_30`, -4.9 dBFS before, -0.03 after), with
 saturation in case a song goes louder past 100 s. The others already peak near full scale
 and are as they were; louder still would need a limiter, which would change the sound.

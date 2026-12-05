@@ -129,7 +129,7 @@ The pictures differ per game. Sakura's is a lid alone that presses down and come
 face that blinks, and frame 6 drops the lid onto it with a splash. Runaway City's is a figure
 with falling drops. Checked in DOSBox-X (26 November 2026): Sakura draws exactly its strip, and 3SIS
 draws the cushion and the splash.
-Sakura's icon is incomplete in the original too (confirmed in DOSBox 0.74 by the user): its strip
+Sakura's icon is incomplete in the original too (confirmed in DOSBox 0.74 by the developer): its strip
 lacks the cushion and splash that 3SIS has, probably lost in JAST's conversion. Shimai Engine
 completes it with its own drawing (quirks.md Q1).
 

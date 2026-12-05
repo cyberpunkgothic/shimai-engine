@@ -10,11 +10,11 @@ engine (`src/core`) is written to their rules (plain C99, no platform headers, n
 |---|---|---|
 | FM | live (measured below) | rendered on a PC, streamed |
 | GS | no (too slow, below) | no |
-| PC-98 | no (too slow, below; the user's choice) | no |
+| PC-98 | no (too slow, below; the developer's choice) | no |
 | CD | live with libmad (measured below) | no |
 
 Decided 28 November 2026: **FM only** on both, to start with. Later the same day, after the
-estimates below, the user chose **FM and CD** for the Palm and dropped GS and PC-98. On the
+estimates below, the developer chose **FM and CD** for the Palm and dropped GS and PC-98. On the
 Amiga nothing can be made live: the FM mode is KAJA's driver on an x86
 interpreter feeding an emulated OPL2, PC-98 the same with an OPN(A), GS an emulated SC-55mk2
 (two processors and a sound chip), CD an MP3 decoder; each is far beyond a 7 MHz 68000.
@@ -64,7 +64,7 @@ minimp3 (which is within 1 of ffmpeg). libmad is GPL-2.0 or later, has no writab
 small), resampling, and reading the file from the card in pieces (a 2:02 song is 3.9 MB at 256
 kbit/s).
 
-**PC-98, measured 28 November 2026: too slow; dropped (the user's choice).** Cost a second of music (NAX on `sh_x86`,
+**PC-98, measured 28 November 2026: too slow; dropped (the developer's choice).** Cost a second of music (NAX on `sh_x86`,
 ymfm's chip, 55466 Hz stereo):
 
 | Song | Chip | Per second | Share of the TX |
@@ -81,7 +81,7 @@ divide instruction; `__udivsi3`, `__divsi3`) 6-9%; the test's own WAV writing 3%
 SSG wants a cheaper generator (three square waves and noise, made at the output rate), the
 divisions taken out of the per-sample paths, and the FM path made cheaper as for FM mode.
 
-**Decided 28 November 2026 (the user):**
+**Decided 28 November 2026 (the developer):**
 
 - **Landscape only**: the 640x400 screen at 3/4, 480x300 on the TX's 480x320, blended to
   16-bit. Portrait would allow only 1/2 (320x200), too small.
@@ -160,7 +160,7 @@ screen would save most of that). Most updates will be far smaller than a whole f
 Keys: the four application buttons send `vchrHard1`-`vchrHard4` (0x204-0x207, keyCode the
 same, modifiers 0x808), each followed by an event 0x12D; the 5-way's centre sends 0x13D
 (keyCode 0x136, modifiers 0x808), then 0x12D, then 0x136. Which button sends which code, and
-the directions: still to be read. **Home is one of the four** (the user pressed it among them):
+the directions: still to be read. **Home is one of the four** (the developer pressed it among them):
 the test build kept all four from the system and so left no way out but a reset; the next kept
 them only on the test card, and they were pressed on the report (and left). The test build now
 keeps the four on every screen, logs every key, never clears its log, and has an on-screen
@@ -182,7 +182,7 @@ and shows it again on exit, for the whole 480x320.
 **The scaler, decided 28 November 2026:** the area average. The test card's text was "readable, but
 not ideal" with it, so two sharper ways were tried on the TX: the outer pixel of each three taken
 whole (the middle averaged), and nearest (the third line and column of each four dropped, which
-breaks thin letters). The user found the area average best, blur and all.
+breaks thin letters). The developer found the area average best, blur and all.
 
 **The 3/4 scaler** (`sharm.c`): four pixels make three each way, each output pixel the average
 of the area it covers (weights 3+1, 2+2, 1+3); a colour is three 10-bit lanes of one word (the
@@ -301,13 +301,13 @@ simulator's DLL; its `config.h` by hand in `src/palm/arm/mad/`) in `src/palm/arm
   recordings mixed to mono -24, peaks -2 to -14). A limiter keeps the few peaks that would pass
   full scale at 31000 (the gain cut at once, back over ~0.2 s), not clipped. Confirmed on the
   TX (4 December 2026), with the shortened About text.
-- **Version and About:** the app is **1.0** (`shimai.rcp`, `VERSION ID 1`; the user's call,
+- **Version and About:** the app is **1.0** (`shimai.rcp`, `VERSION ID 1`; the developer's call,
   4 December 2026: it stays 1.0 through the changes before the first commit). About reads
   "Shimai Engine 1.0", "By cyberpunkgothic", the game's folder, the licence, and the music's
   parts (PMDIBM on ymfm, libmad).
 
 **Performance: the timing build (4 December 2026).** On the TX the title and prologue are slower
-with music, FM or CD (the user). `tools/palm/timing_build.sh` makes `Shimai-timing.prc` (the
+with music, FM or CD (the developer). `tools/palm/timing_build.sh` makes `Shimai-timing.prc` (the
 block with `-DSHIMAI_TIMING`; the simulator's DLL takes `SIM_EXTRA=-DSHIMAI_TIMING`, the block
 `ARM_EXTRA`). It logs, in ms of the system's clock (100 ticks a second, summed):
 - a line for each transition of 0.2 s or more: `T<style> d<its DOS time> real<what it took>`;
@@ -326,7 +326,7 @@ thousands of steps of tens of microseconds (the beam waits), and `advance()` cal
 (events, the clock: an emulated 68k round trip, ~1 ms) at every one; the music's share of the
 processor slowed the round trips. Fixed: `advance()` calls the app only once the game has
 caught up with the clock as last read (`P->known`). In the simulator no transition takes 0.2 s
-any more (before: 260-320 ms each). On the TX (user): the prologue's slides now as quick as
+any more (before: 260-320 ms each). On the TX (the developer): the prologue's slides now as quick as
 on DOS; the fades to and from white still slow, a little smoother with no music. A fade steps
 the palette, and each step makes `present()` scale and copy the whole screen (no music ~50 ms;
 with music over 200 ms, while the title's steps are ~146 ms apart and the prologue's dim 2
@@ -348,16 +348,16 @@ onto itself and read back by the system (`HO_PIXEL`, `WinGetPixelRGB`): red 2, g
 has the app copy the lines onto themselves (`HO_PRESENT` a2 = 1: same format, no conversion),
 so the system knows they changed; after a menu or an alert (`HI_REDRAW`) the block asks for
 the display's bitmap again and draws it all. API 6.
-On the TX (user, 4 December 2026): a little less laggy, but a palette fade drawn this way shows as a
+On the TX (the developer, 4 December 2026): a little less laggy, but a palette fade drawn this way shows as a
 blocky wipe from left to right instead of a smooth fade (likely: in landscape the system turns
 its landscape screen into the portrait panel itself, and one copy of 300 lines shows as it
 goes). The timing build's benchmark then measured those copies onto themselves at 93-105 ms
 a whole screen with FM, twice the app's bitmaps' (a whole redraw ~213 ms against ~126): direct
 drawing removed (`HO_SCREEN`, `HO_PIXEL`, `HI_REDRAW` gone; API 5 again). The normal build with
-the bitmaps and `LAG_US` (user): much smoother, but a fade's step still shows as a wipe from
+the bitmaps and `LAG_US` (the developer): much smoother, but a fade's step still shows as a wipe from
 top to bottom (DOS changes the palette at once; here each step is a whole redraw, the copy
 ~50 ms of the 146 with FM), "like a low-bitrate video".
-**The scaler made quicker** (user's choice over rendering the music ahead in idle time, which
+**The scaler made quicker** (the developer's choice over rendering the music ahead in idle time, which
 would delay its changes ~0.15 s): `scale_pal` makes, when the palette changes, a table of 256
 sums for each of the three line pairs by both lines' colours, so `scale_group` reads both lines
 four pixels a word at a time (one lookup a pixel pair instead of two plus two masks), and turns
@@ -366,7 +366,7 @@ each sum into big-endian RGB565 by shifts and masks (`px565`) instead of three t
 random lines (white palettes, stray high bits) with no difference, and the timing build's
 benchmark compares them on the handheld ("same") and times both ("old", "sc").
 On the TX with FM (4 December 2026): old 41-51 ms, new 28-35 (about 30% less), "same"; the copies
-unchanged at 41-47. The user: fades "much better", satisfied. What's left is the system's
+unchanged at 41-47. The developer: fades "much better", satisfied. What's left is the system's
 copy (big-endian bitmaps converted, which the 68k side can't avoid) and FM's share of the
 processor; rendering the music ahead in idle time was offered and not wanted.
 Also the game now drops lost time only past 250 ms (`LAG_US`; was 0.1 s, the desktop's): a
@@ -377,7 +377,7 @@ fade 4.4 s for DOS's 2.3; the TX log's "dropped").
 3SIS with 1.0 told apart, Runaway City); only the app had "3SIS" fixed. Now a game is any
 folder in `/SHIMAI/` (not `Saves`, a name under 16 characters) holding `T_ADV1.EXE`,
 `J_ADV1.EXE` or `MEI.EXE` (`scanGames`). With one, it starts; with more, a portrait list before
-the screen turns (`ChooseForm`, `chooseGame`): the titles only (4 December 2026, the user: no folders; The Three
+the screen turns (`ChooseForm`, `chooseGame`): the titles only (4 December 2026, the developer: no folders; The Three
 Sisters' Story's releases as 1.0 and 1.1, told apart by `J_ADV1.EXE`'s size), in order
 of title; Play/Quit, the 5-way's up/down/centre too; the last one played chosen first (the
 app's preferences). About names the folder (`^1`). Runaway City's pictures and scripts are
@@ -385,9 +385,9 @@ beside its program, which `g_open` already allowed. In the simulator (`test_game
 Sakura|runaway|3sister`, `--choose N`) each starts and plays its opening with FM: Sakura's
 petals and frame, Runaway's opening and city, 3SIS 1.0's notice, title, and prologue (saves
 SSSDATA in `Saves/3SIS-1.0/`). Runaway's songs reach the limiter (peak 31000) where the others
-stay under; the limiter lowers the gain rather than clipping. TX: confirmed by the user.
+stay under; the limiter lowers the gain rather than clipping. TX: confirmed by the developer.
 
-**Back to the list (4 December 2026, the user).** A game left from its own title (END) or its QUIT
+**Back to the list (4 December 2026, the developer).** A game left from its own title (END) or its QUIT
 goes back to the list of games, if there is more than one; with one, or when the system closes
 the app (Home, another app: `appStopped`), the app ends as before. `backToList` turns the
 screen back to portrait, brings the status bar and input area back, and closes what the game
@@ -402,7 +402,7 @@ Two things the simulator showed: an open that also creates (`vfsModeCreate | vfs
 leaves an empty file and fails there, so HO_OPEN's writes now make the file first
 (`VFSFileCreate`) and then open it (saves had never been written in the simulator's tests);
 and `VFSFileSetAttributes` refuses the 0x40 bit the simulator reports, so only hidden, system,
-and archive are given back when clearing read-only. TX: confirmed by the user.
+and archive are given back when clearing read-only. TX: confirmed by the developer.
 
 Rules carried over from the Palm projects before: no writable globals (the core keeps all
 state in structures), 16-bit `int` in the 68k part, no single allocation over 64 KB from the
@@ -411,7 +411,7 @@ transitions' pixels) in the ARM part.
 
 ## Amiga 600
 
-**Music, decided 28 November 2026 (the user listened to previews of each choice):** FM only,
+**Music, decided 28 November 2026 (the developer listened to previews of each choice):** FM only,
 rendered on a PC by the importer, mono (the OPL2 has one output), 8-bit at 11015 Hz (Paula's
 period 322; no difference was audible against 22 kHz), with **block gain**: each 20 ms block is
 scaled to fill the 8 bits and played at the Paula volume (1-64) that brings it back down.
@@ -439,9 +439,9 @@ work (fades, dissolves, animations) is all on one byte a pixel, so every change 
 would need converting to planes as well. So the pictures are best treated like the music:
 **converted on a PC by the importer**, into the Amiga's planar form, ready to copy to the
 screen, and the effects done on the planes (blitter, copper palette). This is a design decision
-for the user, together with the screen mode and which CPU the A600 has.
+for the developer, together with the screen mode and which CPU the A600 has.
 
-**Decided 4 December 2026 (user):** pictures converted on the PC; the screen 640x400 interlaced
+**Decided 4 December 2026 (the developer):** pictures converted on the PC; the screen 640x400 interlaced
 (hires, 16 colours: the games' palettes fit ECS's 12-bit colour exactly); the A600 is a stock
 7 MHz 68000 (the 4 MB fast memory is on a board that sits on the CPU, not an accelerator).
 
@@ -469,7 +469,7 @@ processor and the blitter little of the chip memory's time while the picture is 
 alone converts the scene 8 times. So a byte-a-pixel compositor with a conversion after it
 can't come near the originals' speed on this machine.
 
-**The plan chosen (4 December 2026, user: a mix of the two):** the transitions' rules stay in the
+**The plan chosen (4 December 2026, the developer: a mix of the two):** the transitions' rules stay in the
 shared C (`sh_compose.c`), and every pixel goes through a small set of drawing operations
 (copy a rectangle through an 8-pixel mask and the see-through colour, fill, the latched line
 copy, save and restore a rectangle, glyph rows, invert, an animation frame) that each machine
@@ -488,7 +488,7 @@ screen's edges (1.67 million steps, old and new the same). The Palm build runs i
 Not done: the drawing operations as a separate layer, and `sh_front.c`'s own drawing (17
 places that write the screen directly).
 
-**On hold since 4 December 2026, postponed on 5 December 2026 (user).** Pick up at step 1's
+**On hold since 4 December 2026, postponed on 5 December 2026 (the developer).** Pick up at step 1's
 rest. The measuring tools are in `.tmp/amiga` (local, not part of the project): `bench*.c`,
 `c2p.s` (assembly chunky to interleaved planes, checked), `mkraw.py`, `run2.py` (runs a
 program on the emulated A600 through Interstellar Salvage's `tools/uae.py`).

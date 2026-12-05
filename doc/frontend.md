@@ -698,7 +698,7 @@ colours over the dither:
 Runaway City's `OP_012` also gives the night skyline behind everything (rows 40-249, darkened
 and tinted). It is baked into the program (`src/host/sdl/skyline.h`, made by
 `tools/bake_skyline.py` with the player's own decoder), so it shows whether or not Runaway
-City is installed (your call, 4 December 2026). Logos are shrunk by averaging, each pixel then put back to one of the colours
+City is installed (the developer's call, 4 December 2026). Logos are shrunk by averaging, each pixel then put back to one of the colours
 the logo itself uses.
 
 `SAKU_T` (496 x 72) is cut from the title with the picture between and around its tiles,

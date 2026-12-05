@@ -9,7 +9,7 @@
  * recordings' mean RMS is -21.5 dBFS.  FM: the chip's output scaled to the level DOSBox-X
  * plays the AdLib at (its default mixer, both its OPL emulators), 3/2: mean -21.6, the
  * CD's, loudest peak -1.8 (SK_12).  GS: the SC-55mk2's own output is -27.2, the quietest,
- * so it is raised (the user's request) by 7/4: mean -22.4, as much as its loudest peak
+ * so it is raised (the developer's request) by 7/4: mean -22.4, as much as its loudest peak
  * allows (SK_30, -4.9 before, -0.03 after).  Both saturate rather than wrap.  PC-98 and CD
  * already peak near full scale and are as they were. */
 #define GAIN_NUM 3
